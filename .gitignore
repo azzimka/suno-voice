@@ -1,0 +1,11 @@
+.env
+.DS_Store
+__pycache__/
+*.pyc
+.pytest_cache/
+*.tsbuildinfo
+backend/.venv/
+backend/data/
+frontend/node_modules/
+frontend/dist/
+samples/

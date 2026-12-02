@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, File, HTTPException, Response, UploadFile
+
+from ..database import db
+from ..schemas import ChatCreate, ChatUpdate, MemoryCreate, MemoryUpdate, VoicePreviewRequest
+from ..services.stt import transcribe_audio
+from ..services.tts import get_tts_provider
+from ..voices import LLM_MODELS, ORPHEUS_VOICES, ROLE_ICON_KEYS, VALID_VOICE_IDS
+
+router = APIRouter(prefix="/api", tags=["sona"])
+
+
+@router.post("/transcribe-live")
+async def transcribe_live(file: UploadFile = File(...)):
+    """Lightweight interim STT endpoint for word-by-word live user transcription."""
+    audio_bytes = await file.read()
+    try:
+        text = await transcribe_audio(audio_bytes, filename=file.filename or "live.webm")
+    except Exception:
+        return {"text": ""}
+    return {"text": text}
+
+
+@router.get("/meta")
+async def get_meta():
+    return {
+        "voices": ORPHEUS_VOICES,
+        "models": LLM_MODELS,
+        "icons": ROLE_ICON_KEYS,
+    }
+
+
+@router.post("/voices/preview")
+async def preview_voice(req: VoicePreviewRequest):
+    voice = req.voice if req.voice in VALID_VOICE_IDS else "troy"
+    label = next((v["label"] for v in ORPHEUS_VOICES if v["id"] == voice), voice.title())
+    sample = (
+        req.text.strip()
+        if req.text and req.text.strip()
+        else f"Hi, I'm {label}. Tell me who you want me to be, and let's start talking."
+    )
+    tts = get_tts_provider()
+    try:
+        wav_bytes = await tts.synthesize(sample, voice=voice)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Voice preview failed: {exc}")
+    return Response(content=wav_bytes, media_type="audio/wav")
+
+
+@router.get("/chats")
+async def list_chats():
+    return {"chats": await db.list_chats()}
+
+
+@router.post("/chats", status_code=201)
+async def create_chat(payload: ChatCreate):
+    chat = await db.create_chat(payload.model_dump())
+    return {"chat": chat}
+
+
+@router.get("/chats/{chat_id}")
+async def get_chat(chat_id: str):
+    chat = await db.get_chat(chat_id)
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    messages = await db.list_messages(chat_id)
+    memories = await db.list_memories(chat_id)
+    return {"chat": chat, "messages": messages, "memories": memories}
+
+
+@router.patch("/chats/{chat_id}")
+async def update_chat(chat_id: str, payload: ChatUpdate):
+    chat = await db.update_chat(chat_id, payload.model_dump(exclude_none=True))
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    return {"chat": chat}
+
+
+@router.delete("/chats/{chat_id}")
+async def delete_chat(chat_id: str):
+    deleted = await db.delete_chat(chat_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    return {"deleted": True}
+
+
+@router.delete("/chats/{chat_id}/messages")
+async def clear_messages(chat_id: str):
+    chat = await db.get_chat(chat_id)
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    await db.clear_messages(chat_id)
+    return {"cleared": True}
+
+
+@router.get("/chats/{chat_id}/memories")
+async def list_memories(chat_id: str):
+    chat = await db.get_chat(chat_id)
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    return {"memories": await db.list_memories(chat_id)}
+
+
+@router.post("/chats/{chat_id}/memories", status_code=201)
+async def add_memory(chat_id: str, payload: MemoryCreate):
+    chat = await db.get_chat(chat_id)
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    mem = await db.add_memory(chat_id, payload.category, payload.fact)
+    return {"memory": mem}
+
+
+@router.patch("/memories/{memory_id}")
+async def update_memory(memory_id: str, payload: MemoryUpdate):
+    mem = await db.update_memory(memory_id, category=payload.category, fact=payload.fact)
+    if not mem:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    return {"memory": mem}
+
+
+@router.delete("/memories/{memory_id}")
+async def delete_memory(memory_id: str):
+    deleted = await db.delete_memory(memory_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    return {"deleted": True}
+
+
+@router.delete("/chats/{chat_id}/memories")
+async def clear_memories(chat_id: str):
+    chat = await db.get_chat(chat_id)
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    await db.clear_memories(chat_id)
+    return {"cleared": True}

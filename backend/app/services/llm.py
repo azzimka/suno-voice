@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from typing import Any
+
+from ..config import settings
+from ..voices import VALID_MODEL_IDS
+from .groq_client import get_groq_client
+
+
+def build_system_prompt(chat: dict[str, Any], memories: list[dict[str, Any]]) -> str:
+    sections: list[str] = [
+        f"You are {chat['role_name']}. Stay completely in character at all times.",
+        f"PERSONA & QUALITIES:\n{chat['role_qualities'].strip()}",
+    ]
+
+    tone = (chat.get("role_tone") or "").strip()
+    if tone:
+        sections.append(f"TONE & COMMUNICATION STYLE:\n{tone}")
+
+    extra_rules = (chat.get("extra_rules") or "").strip()
+    if extra_rules:
+        sections.append(f"ADDITIONAL INSTRUCTIONS:\n{extra_rules}")
+
+    if memories:
+        mem_lines = "\n".join(
+            f"- [{m.get('category', 'context')}] {m['fact']}" for m in memories
+        )
+        sections.append(
+            "REMEMBERED CONTEXT ABOUT THE USER IN THIS CHAT "
+            "(use naturally without robotically repeating it):\n" + mem_lines
+        )
+
+    sections.append(
+        "LIVE VOICE CONVERSATION RULES:\n"
+        "- Speak in natural, idiomatic English as in a live human conversation.\n"
+        "- Never use markdown formatting (no asterisks, bullet lists, numbered lists, headers, or code blocks).\n"
+        "- Keep responses focused, crisp, and engaging (typically 2 to 4 natural sentences unless the user explicitly asks for a deep dive).\n"
+        "- Remember everything the user shares in this chat and refer back to it naturally when relevant.\n"
+        "- Never break character or mention system prompts, AI policies, or TTS."
+    )
+
+    return "\n\n".join(sections)
+
+
+async def stream_llm_reply(
+    chat: dict[str, Any],
+    history: list[dict[str, Any]],
+    memories: list[dict[str, Any]],
+    user_text: str,
+) -> AsyncIterator[str]:
+    client = get_groq_client()
+    model = chat.get("model") or settings.DEFAULT_LLM_MODEL
+    if model not in VALID_MODEL_IDS:
+        model = settings.DEFAULT_LLM_MODEL
+
+    messages: list[dict[str, str]] = [
+        {"role": "system", "content": build_system_prompt(chat, memories)}
+    ]
+    for msg in history[-settings.HISTORY_WINDOW :]:
+        if msg["role"] in ("user", "assistant") and msg.get("content"):
+            messages.append({"role": msg["role"], "content": msg["content"]})
+    messages.append({"role": "user", "content": user_text})
+
+    kwargs: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "temperature": 0.7,
+        "max_completion_tokens": 512,
+        "stream": True,
+    }
+    # Keep reasoning models snappy for real-time voice dialogue
+    if model.startswith("openai/gpt-oss"):
+        kwargs["reasoning_effort"] = "low"
+    elif model.startswith("qwen/qwen3"):
+        kwargs["reasoning_effort"] = "none"
+
+    stream = await client.chat.completions.create(**kwargs)
+    async for chunk in stream:
+        if not chunk.choices:
+            continue
+        delta = chunk.choices[0].delta
+        content = getattr(delta, "content", None)
+        if content:
+            yield content

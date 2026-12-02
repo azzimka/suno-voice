@@ -1,0 +1,944 @@
+:root {
+  --lg-fill: #007aff;
+  --lg-on: #34c759;
+  --lg-destructive: #ff3b30;
+  --lg-sidebar-width: 268px;
+  --sona-ink: #0f172a;
+  --sona-ink-muted: #475569;
+  --sona-ink-subtle: #64748b;
+  --sona-accent: #007aff;
+  --sona-cyan: #0ea5e9;
+  --sona-violet: #6366f1;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "Helvetica Neue", sans-serif;
+  color: var(--sona-ink);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: #edf3fb;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* App Shell */
+.sona-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.sona-backdrop-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.sona-layout {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+
+/* Brand Lockup */
+.sona-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 4px;
+}
+
+.sona-brand-logo {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+
+.sona-brand-name {
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  color: var(--sona-ink);
+}
+
+.sona-sidebar-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px 10px;
+}
+
+.sona-sidebar-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 4px;
+  font-size: 13px;
+  color: var(--sona-ink-muted);
+}
+
+.sona-chat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+
+.sona-chat-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+
+.sona-chat-row-title {
+  font-size: 13.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sona-chat-row-sub {
+  font-size: 11.5px;
+  color: var(--sona-ink-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Ensure pointer cursor across all interactive Glisse controls and icon buttons */
+.lg-button,
+.lg-toolbar-item,
+.lg-sidebar-trigger,
+.lg-sidebar-menu-button,
+.lg-sidebar-menu-action,
+.lg-switch,
+.lg-tab,
+.sona-orb-lens {
+  cursor: pointer;
+}
+
+.lg-button:disabled,
+.lg-toolbar-item:disabled {
+  cursor: not-allowed;
+}
+
+/* Apple Liquid Glass Floating Tooltip */
+.sona-tooltip-anchor {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.sona-tooltip-anchor[data-placement="top"] {
+  transform: translate(-50%, -100%);
+  animation: sona-tip-up 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sona-tooltip-anchor[data-placement="bottom"] {
+  transform: translate(-50%, 0);
+  animation: sona-tip-down 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sona-tooltip-pill {
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  color: var(--sona-ink);
+  white-space: nowrap;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.12);
+}
+
+@keyframes sona-tip-up {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-100% + 4px)) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -100%) scale(1);
+  }
+}
+
+@keyframes sona-tip-down {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+/* Main Voice Stage */
+.sona-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+}
+
+.sona-toolbar-wrap {
+  position: absolute;
+  inset: 12px 16px auto;
+  z-index: 2;
+  transition: padding-inline-start 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sona-toolbar-wrap[data-sidebar-collapsed="true"] {
+  padding-inline-start: 48px;
+}
+
+.sona-stage-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 84px 24px 168px;
+  gap: 20px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Acoustic Presence Orb */
+.sona-orb-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.sona-orb-frame {
+  position: relative;
+  width: 196px;
+  height: 196px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sona-orb-canvas {
+  position: absolute;
+  inset: -26px;
+  width: 248px;
+  height: 248px;
+  pointer-events: none;
+}
+
+.sona-orb-lens {
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  --lg-glass-dispersion: 1;
+  --lg-rim-shine: 1;
+  --lg-glass-depth: 0.75;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sona-orb-lens[data-active="true"] {
+  transform: scale(1.04);
+}
+
+.sona-orb-logo {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 14px rgba(15, 23, 42, 0.14));
+}
+
+.sona-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  color: var(--sona-ink);
+}
+
+.sona-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #94a3b8;
+  transition: background-color 200ms ease, transform 200ms ease;
+}
+
+.sona-status-dot[data-status="listening"] {
+  background: #0ea5e9;
+  box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.22);
+}
+
+.sona-status-dot[data-status="transcribing"],
+.sona-status-dot[data-status="thinking"] {
+  background: #6366f1;
+  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.2);
+}
+
+.sona-status-dot[data-status="speaking"] {
+  background: #007aff;
+  box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.22);
+}
+
+/* Apple-Style Subtitles & Live User Transcription Stack */
+.sona-captions-stack {
+  width: 100%;
+  max-width: 660px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  min-height: 112px;
+  justify-content: flex-start;
+}
+
+.sona-ai-subtitles {
+  width: 100%;
+  border-radius: 26px;
+  padding: 16px 22px;
+  transition: opacity 260ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sona-ai-subtitles-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--sona-ink-subtle);
+}
+
+.sona-ai-subtitles-prev {
+  margin: 0 0 4px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: rgba(15, 23, 42, 0.42);
+  font-weight: 450;
+}
+
+.sona-ai-subtitles-text {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.44;
+  letter-spacing: -0.015em;
+  font-weight: 560;
+  color: var(--sona-ink);
+}
+
+.sona-word-reveal {
+  display: inline;
+  animation: sona-word-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes sona-word-in {
+  from {
+    opacity: 0;
+    filter: blur(2.5px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+.sona-user-transcript {
+  width: 100%;
+  max-width: 580px;
+  border-radius: 22px;
+  padding: 12px 18px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.sona-user-transcript-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--sona-ink-subtle);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sona-user-transcript-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--sona-ink);
+  flex: 1;
+  min-width: 0;
+}
+
+.sona-user-transcript-text[data-interim="true"] {
+  color: var(--sona-ink-muted);
+}
+
+/* Bottom Speech Input Dock (Glisse + shadcn speech-input ergonomics) */
+.sona-dock-wrap {
+  position: absolute;
+  inset: auto 16px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.sona-dock-inner {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 680px;
+}
+
+.sona-dock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.sona-mic-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 999px;
+}
+
+.sona-meter-canvas {
+  width: 72px;
+  height: 26px;
+  display: block;
+}
+
+.sona-text-fallback {
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sona-hints-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--sona-ink-subtle);
+}
+
+.sona-kbd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--sona-ink-muted);
+}
+
+/* Empty Onboarding Stage */
+.sona-empty-card {
+  width: 100%;
+  max-width: 480px;
+  border-radius: 28px;
+  padding: 32px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.sona-empty-logo {
+  width: 84px;
+  height: 84px;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 20px rgba(0, 122, 255, 0.16));
+}
+
+.sona-empty-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 680;
+  letter-spacing: -0.025em;
+  color: var(--sona-ink);
+}
+
+.sona-empty-desc {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--sona-ink-muted);
+  max-width: 370px;
+}
+
+/* Form Elements inside Glisse Modals & Sheets */
+.sona-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sona-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sona-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sona-ink);
+}
+
+.sona-hint {
+  font-size: 11.5px;
+  color: var(--sona-ink-subtle);
+}
+
+.sona-textarea-glass {
+  border-radius: 16px;
+  padding: 10px 12px;
+}
+
+.sona-textarea {
+  width: 100%;
+  min-height: 112px;
+  resize: vertical;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--sona-ink);
+}
+
+.sona-textarea::placeholder {
+  color: var(--sona-ink-subtle);
+}
+
+.sona-textarea-glass:focus-within {
+  outline: 2px solid var(--lg-fill);
+  outline-offset: 2px;
+}
+
+.sona-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sona-voice-model-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.sona-model-field {
+  flex: 0 0 auto;
+}
+
+.sona-model-field .lg-segmented {
+  width: fit-content;
+}
+
+.sona-voice-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sona-icon-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Custom Apple Liquid Glass Select */
+.sona-select-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.sona-select-trigger-glass {
+  border-radius: 999px;
+  height: 36px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.sona-select-trigger {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--sona-ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 0 12px 0 14px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.sona-select-trigger:focus-visible {
+  outline: 2px solid var(--lg-fill);
+  outline-offset: 2px;
+}
+
+.sona-select-value {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1;
+}
+
+.sona-select-chevron {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--sona-ink-subtle);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sona-select-chevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+.sona-select-portal {
+  position: fixed;
+  z-index: 9999;
+  animation: sona-select-pop 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sona-select-portal[data-direction="down"] {
+  transform-origin: top center;
+}
+
+.sona-select-portal[data-direction="up"] {
+  transform-origin: bottom center;
+}
+
+@keyframes sona-select-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.sona-select-menu {
+  border-radius: 20px;
+  padding: 6px;
+  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.14);
+}
+
+.sona-select-listbox {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sona-select-option {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--sona-ink);
+  font: inherit;
+  padding: 8px 10px;
+  border-radius: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.sona-select-option[data-active="true"],
+.sona-select-option:hover {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.sona-select-option[data-selected="true"] {
+  background: rgba(0, 122, 255, 0.11);
+}
+
+.sona-select-option-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sona-select-option-label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sona-select-option-trailing {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.sona-voice-play-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--sona-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms ease, opacity 140ms ease;
+}
+
+.sona-voice-play-btn svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.sona-voice-play-btn:hover {
+  background: rgba(0, 122, 255, 0.14);
+  color: var(--sona-accent);
+  border-color: rgba(0, 122, 255, 0.22);
+}
+
+.sona-voice-play-btn:active {
+  transform: scale(0.93);
+}
+
+.sona-voice-play-btn[data-playing="true"] {
+  background: var(--sona-accent);
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: 0 3px 10px rgba(0, 122, 255, 0.28);
+}
+
+.sona-voice-play-btn[data-loading="true"] {
+  background: rgba(0, 122, 255, 0.16);
+  color: var(--sona-accent);
+  border-color: rgba(0, 122, 255, 0.25);
+  animation: sona-voice-pulse 900ms ease-in-out infinite;
+}
+
+@keyframes sona-voice-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.94);
+  }
+}
+
+.sona-select-option-label {
+  font-size: 13.5px;
+  font-weight: 540;
+  line-height: 1.25;
+  color: var(--sona-ink);
+}
+
+.sona-select-option[data-selected="true"] .sona-select-option-label {
+  color: var(--sona-accent);
+  font-weight: 600;
+}
+
+.sona-select-option-sub {
+  font-size: 11.5px;
+  line-height: 1.25;
+  color: var(--sona-ink-subtle);
+}
+
+.sona-select-check {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--sona-accent);
+}
+
+.sona-select-check-spacer {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+/* Memory & Transcript Sheets */
+.sona-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 2px 16px;
+}
+
+.sona-memory-list,
+.sona-message-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sona-memory-item {
+  border-radius: 18px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sona-memory-cat {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--sona-accent);
+  margin-bottom: 3px;
+}
+
+.sona-memory-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--sona-ink);
+}
+
+.sona-msg-bubble {
+  border-radius: 18px;
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sona-msg-role {
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--sona-ink-subtle);
+}
+
+.sona-msg-content {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--sona-ink);
+  white-space: pre-wrap;
+}
+
+.sona-error-banner {
+  border-radius: 16px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: #b91c1c;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  max-width: 520px;
+}
+
+@media (max-width: 680px) {
+  .sona-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .sona-voice-model-row {
+    flex-direction: column;
+  }
+  .sona-stage-body {
+    padding: 76px 14px 190px;
+  }
+  .sona-ai-subtitles-text {
+    font-size: 16.5px;
+  }
+  .sona-hints-row {
+    display: none;
+  }
+}

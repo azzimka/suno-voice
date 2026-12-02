@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = BACKEND_DIR.parent
+
+# Load .env from project root first, then backend/.env if present
+load_dotenv(PROJECT_ROOT / ".env", override=False)
+load_dotenv(BACKEND_DIR / ".env", override=False)
+
+
+class Settings:
+    GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
+    STT_MODEL: str = os.getenv("SONA_STT_MODEL", "whisper-large-v3-turbo")
+    DEFAULT_LLM_MODEL: str = os.getenv("SONA_DEFAULT_LLM", "openai/gpt-oss-120b")
+    MEMORY_LLM_MODEL: str = os.getenv("SONA_MEMORY_LLM", "openai/gpt-oss-20b")
+    TTS_MODEL: str = os.getenv("SONA_TTS_MODEL", "canopylabs/orpheus-v1-english")
+    TTS_MAX_CHARS: int = int(os.getenv("SONA_TTS_MAX_CHARS", "180"))
+    TTS_CONCURRENCY: int = int(os.getenv("SONA_TTS_CONCURRENCY", "2"))
+    HISTORY_WINDOW: int = int(os.getenv("SONA_HISTORY_WINDOW", "24"))
+    DB_PATH: Path = Path(
+        os.getenv("SONA_DB_PATH", str(BACKEND_DIR / "data" / "sona.db"))
+    )
+    CORS_ORIGINS: list[str] = [
+        origin.strip()
+        for origin in os.getenv(
+            "SONA_CORS_ORIGINS",
+            "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000",
+        ).split(",")
+        if origin.strip()
+    ]
+
+
+settings = Settings()
