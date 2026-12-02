@@ -1,4 +1,4 @@
-name: Deploy Backend (Google Cloud Run)
+name: Deploy Backend (Hugging Face Spaces)
 
 on:
   push:
@@ -10,36 +10,44 @@ on:
   workflow_dispatch:
 
 jobs:
-  deploy-cloudrun:
-    name: Build & Deploy to Google Cloud Run
+  deploy-hf-space:
+    name: Push Docker Space to Hugging Face
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v4
 
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
-
-      - name: Deploy to Cloud Run
-        id: deploy
-        uses: google-github-actions/deploy-cloudrun@v2
-        with:
-          service: ${{ vars.CLOUD_RUN_SERVICE || 'sona-backend' }}
-          region: ${{ vars.CLOUD_RUN_REGION || 'europe-west1' }}
-          source: .
-          flags: >-
-            --allow-unauthenticated
-            --port=8080
-            --session-affinity
-            --timeout=3600
-            --set-env-vars=SONA_DB_BACKEND=firestore,SONA_CORS_ORIGINS=${{ vars.SONA_CORS_ORIGINS }}
-            --set-secrets=GROQ_API_KEY=GROQ_API_KEY:latest
-
-      - name: Verify /api/health
+      - name: Prepare Hugging Face Space bundle
         run: |
-          curl -fsS "${{ steps.deploy.outputs.url }}/api/health"
-          echo ""
+          mkdir -p /tmp/hf-space
+          cp -R backend frontend Dockerfile /tmp/hf-space/
+          rm -rf /tmp/hf-space/frontend/node_modules /tmp/hf-space/frontend/dist /tmp/hf-space/backend/.venv /tmp/hf-space/backend/data
+          cat <<'EOF' > /tmp/hf-space/README.md
+          ---
+          title: Sona Voice AI
+          emoji: 🎙️
+          colorFrom: blue
+          colorTo: indigo
+          sdk: docker
+          app_port: 8000
+          pinned: false
+          ---
+
+          Sona real-time voice AI backend (FastAPI + Groq + WebSocket).
+          EOF
+
+      - name: Push to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_ID: ${{ vars.HF_SPACE_ID }}
+        run: |
+          if [ -z "$HF_SPACE_ID" ]; then
+            echo "Error: Set GitHub repository variable HF_SPACE_ID (e.g. azzimka/sona-voice)."
+            exit 1
+          fi
+          cd /tmp/hf-space
+          git init -b main
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Deploy Sona backend (${{ github.sha }})"
+          git push --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE_ID}" main
