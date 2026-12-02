@@ -71,9 +71,9 @@ export function VoiceInputDock({
     const bars = 9;
     const heights = new Float32Array(bars).fill(0.15);
     let rafId = 0;
+    let lastDraw = 0;
 
-    const draw = (t: number) => {
-      rafId = window.requestAnimationFrame(draw);
+    const renderFrame = (t: number) => {
       ctx.clearRect(0, 0, width, height);
 
       const st = statusRef.current;
@@ -98,7 +98,7 @@ export function VoiceInputDock({
             ? Math.min(1, level * (0.65 + centerWeight * 0.8) + 0.14 * Math.sin(t * 0.015 + i * 1.1))
             : 0.14;
 
-        heights[i] += (wave - heights[i]) * 0.28;
+        heights[i] += (wave - heights[i]) * 0.34;
         const h = Math.max(4, heights[i] * (height - 4));
         const x = startX + i * (barW + gap);
         const y = (height - h) / 2;
@@ -118,9 +118,22 @@ export function VoiceInputDock({
       }
     };
 
+    // Draw one static resting frame when idle & muted (0 FPS CPU cost); animate at 30fps when active
+    if (status === "idle" && micMuted) {
+      renderFrame(0);
+      return;
+    }
+
+    const draw = (t: number) => {
+      rafId = window.requestAnimationFrame(draw);
+      if (t - lastDraw < 32) return;
+      lastDraw = t;
+      renderFrame(t);
+    };
+
     rafId = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(rafId);
-  }, []);
+  }, [status, micMuted]);
 
   const handleSubmitText = () => {
     const trimmed = draft.trim();

@@ -87,9 +87,11 @@ export default function App() {
 
   const activeChat = chats.find((c) => c.id === activeChatId) ?? null;
 
-  // Keep Glisse optical refraction permanently enabled
+  // Keep large glass panels on fast GPU frost/rim mode (prevents Chromium's 6-pass SVG
+  // displacement filter from re-running at 60-120fps over the live WebGL shader);
+  // optical bending stays enabled selectively on the hero Sona Orb lens.
   useEffect(() => {
-    document.documentElement.setAttribute("data-glisse-refraction", "on");
+    document.documentElement.setAttribute("data-glisse-refraction", "off");
   }, []);
 
   // Update document title dynamically
@@ -476,14 +478,10 @@ export default function App() {
 
   const getMicLevel = useCallback(() => captureRef.current?.getInputLevel() ?? 0, []);
   const getAiLevel = useCallback(() => playerRef.current?.getOutputLevel() ?? 0, []);
-  const getBackdropEnergy = useCallback(
-    () => Math.max(getMicLevel(), getAiLevel()),
-    [getMicLevel, getAiLevel]
-  );
 
   return (
     <div className="sona-shell">
-      <AmbientBackdrop status={status} getEnergy={getBackdropEnergy} />
+      <AmbientBackdrop />
 
       <div className="sona-layout">
         <SidebarProvider defaultOpen>

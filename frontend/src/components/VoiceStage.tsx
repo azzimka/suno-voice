@@ -69,9 +69,12 @@ function SpeakingPillWave({ getAiLevel }: { getAiLevel: () => number }) {
     const bars = 5;
     const smoothed = new Float32Array(bars).fill(0.42);
     let rafId = 0;
+    let lastDraw = 0;
 
     const draw = (now: number) => {
       rafId = window.requestAnimationFrame(draw);
+      if (now - lastDraw < 32) return;
+      lastDraw = now;
       ctx.clearRect(0, 0, width, height);
 
       const level = Math.max(0.18, Math.min(1, getAiRef.current() * 1.35));
@@ -210,10 +213,10 @@ export function VoiceStage({
     ctx.scale(dpr, dpr);
 
     let rafId = 0;
+    let lastDraw = 0;
     let smooth = 0;
 
-    const draw = (now: number) => {
-      rafId = window.requestAnimationFrame(draw);
+    const renderFrame = (now: number) => {
       ctx.clearRect(0, 0, size, size);
 
       const st = statusRef.current;
@@ -226,7 +229,7 @@ export function VoiceStage({
           ? 0.22 + 0.1 * Math.sin(now * 0.005)
           : 0.04;
 
-      smooth += (energy - smooth) * 0.14;
+      smooth += (energy - smooth) * 0.18;
       const cx = size / 2;
       const cy = size / 2;
       const t = now * 0.0022;
@@ -240,7 +243,10 @@ export function VoiceStage({
 
       for (let i = 0; i < 3; i++) {
         const baseR = 74 + i * 16 + smooth * (18 + i * 8);
-        const pulse = Math.sin(t * (1.2 + i * 0.35) + i * 1.4) * (2.5 + smooth * 5);
+        const pulse =
+          st === "idle"
+            ? 0
+            : Math.sin(t * (1.2 + i * 0.35) + i * 1.4) * (2.5 + smooth * 5);
         const r = Math.min(118, baseR + pulse);
         const alpha = Math.max(0.08, (0.34 - i * 0.08) * (0.5 + smooth * 1.1));
 
@@ -252,9 +258,22 @@ export function VoiceStage({
       }
     };
 
+    // Draw one clean static frame when idle (0 FPS CPU/GPU cost); animate at 30fps only when active
+    if (status === "idle") {
+      renderFrame(0);
+      return;
+    }
+
+    const draw = (now: number) => {
+      rafId = window.requestAnimationFrame(draw);
+      if (now - lastDraw < 32) return;
+      lastDraw = now;
+      renderFrame(now);
+    };
+
     rafId = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(rafId);
-  }, [chat]);
+  }, [chat, status]);
 
   if (!chat) {
     return (
@@ -342,6 +361,7 @@ export function VoiceStage({
             <Glass
               variant="clear"
               interactive
+              data-glisse-refraction="on"
               className="sona-orb-lens"
               data-active={status !== "idle" ? "true" : "false"}
               role="button"
