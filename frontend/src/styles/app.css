@@ -301,33 +301,75 @@ body,
   padding: 6px 14px;
   border-radius: 999px;
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 560;
   letter-spacing: -0.01em;
   color: var(--sona-ink);
 }
 
-.sona-status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #94a3b8;
-  transition: background-color 200ms ease, transform 200ms ease;
+.sona-status-icon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
-.sona-status-dot[data-status="listening"] {
-  background: #0ea5e9;
-  box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.22);
+.sona-status-icon svg {
+  width: 15px;
+  height: 15px;
+  display: block;
 }
 
-.sona-status-dot[data-status="transcribing"],
-.sona-status-dot[data-status="thinking"] {
-  background: #6366f1;
-  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.2);
+.sona-status-icon-muted {
+  color: #dc2626;
 }
 
-.sona-status-dot[data-status="speaking"] {
-  background: #007aff;
-  box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.22);
+.sona-status-icon-ready {
+  color: var(--sona-ink);
+}
+
+.sona-status-icon-listening {
+  color: #0284c7;
+  width: 18px;
+  height: 18px;
+}
+
+.sona-status-icon-listening svg {
+  width: 17px;
+  height: 17px;
+}
+
+.sona-ear-arc-1 {
+  transform-origin: 12px 9.4px;
+  animation: sona-ear-breathe 2.2s ease-in-out infinite;
+}
+
+.sona-ear-arc-2 {
+  transform-origin: 12px 9.4px;
+  animation: sona-ear-breathe 2.2s ease-in-out 0.55s infinite;
+}
+
+@keyframes sona-ear-breathe {
+  0%, 100% {
+    opacity: 0.22;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+.sona-status-icon-thinking {
+  color: #4f46e5;
+}
+
+.sona-speaking-pills {
+  width: 24px;
+  height: 16px;
+  display: block;
+  flex-shrink: 0;
 }
 
 /* Apple-Style Subtitles & Live User Transcription Stack */

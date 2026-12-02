@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Button, Glass, Toolbar, ToolbarTitle, useSidebar } from "glisse";
+import { Button, Glass, Spinner, Toolbar, ToolbarTitle, useSidebar } from "glisse";
 import type { ChatSession, VoiceStatus } from "../types/voice";
 import { AppleSubtitles } from "./AppleSubtitles";
 import { LiveUserTranscript } from "./LiveUserTranscript";
@@ -7,6 +7,7 @@ import { VoiceInputDock } from "./VoiceInputDock";
 import {
   HistoryIcon,
   MemoryNodesIcon,
+  MicOffIcon,
   PlusIcon,
   SlidersIcon,
 } from "./icons/CustomGlyphs";
@@ -42,10 +43,121 @@ interface VoiceStageProps {
 const STATUS_LABELS: Record<VoiceStatus, string> = {
   idle: "Ready",
   listening: "Listening",
-  transcribing: "Transcribing",
+  transcribing: "Thinking",
   thinking: "Thinking",
   speaking: "Speaking",
 };
+
+function SpeakingPillWave({ getAiLevel }: { getAiLevel: () => number }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const getAiRef = useRef(getAiLevel);
+  getAiRef.current = getAiLevel;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const width = 24;
+    const height = 16;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    ctx.scale(dpr, dpr);
+
+    const bars = 5;
+    const smoothed = new Float32Array(bars).fill(0.42);
+    let rafId = 0;
+
+    const draw = (now: number) => {
+      rafId = window.requestAnimationFrame(draw);
+      ctx.clearRect(0, 0, width, height);
+
+      const level = Math.max(0.18, Math.min(1, getAiRef.current() * 1.35));
+      const t = now * 0.0095;
+      const barW = 3;
+      const gap = 2;
+      const startX = (width - (bars * barW + (bars - 1) * gap)) / 2;
+
+      for (let i = 0; i < bars; i++) {
+        // Flowing symmetrical wave ripple across the 5 rounded pills, driven by real AI speech amplitude
+        const wave = 0.5 + 0.5 * Math.sin(t + i * 1.15);
+        const harmonic = 0.5 + 0.5 * Math.cos(t * 0.72 - i * 1.45);
+        const target = Math.min(1, 0.28 + level * (0.42 + 0.52 * wave * 0.7 + 0.3 * harmonic));
+        smoothed[i] += (target - smoothed[i]) * 0.32;
+
+        const h = Math.max(5, smoothed[i] * (height - 1));
+        const x = startX + i * (barW + gap);
+        const y = (height - h) / 2;
+
+        ctx.fillStyle = "#007aff";
+        ctx.beginPath();
+        ctx.roundRect(x, y, barW, h, barW / 2);
+        ctx.fill();
+      }
+    };
+
+    rafId = window.requestAnimationFrame(draw);
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
+
+  return <canvas ref={canvasRef} className="sona-speaking-pills" aria-hidden="true" />;
+}
+
+function StatusGlyph({
+  status,
+  micMuted,
+  getAiLevel,
+}: {
+  status: VoiceStatus;
+  micMuted: boolean;
+  getAiLevel: () => number;
+}) {
+  if (micMuted && status === "idle") {
+    return (
+      <span className="sona-status-icon sona-status-icon-muted" aria-hidden="true">
+        <MicOffIcon />
+      </span>
+    );
+  }
+
+  if (status === "thinking" || status === "transcribing") {
+    return (
+      <span className="sona-status-icon sona-status-icon-thinking" aria-hidden="true">
+        <Spinner size="sm" aria-label="Thinking" />
+      </span>
+    );
+  }
+
+  if (status === "listening") {
+    // Minimal Apple SF Ear with slow, smooth breathing sound arcs
+    return (
+      <span className="sona-status-icon sona-status-icon-listening" aria-hidden="true">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5.6 8.4a4.4 4.4 0 0 1 8.8 0c0 2.5-1.7 3.7-2.4 5.3-.5 1.1-1.3 2-2.6 2-1.2 0-2-.8-2.2-1.8" />
+          <path d="M7.9 8.5a2.1 2.1 0 0 1 4.2 0c0 1.2-.8 1.9-1.5 2.6-.5.5-.7 1-.7 1.6" />
+          <path className="sona-ear-arc-1" d="M16.1 6.7a4.8 4.8 0 0 1 0 5.4" />
+          <path className="sona-ear-arc-2" d="M18.1 5a7.4 7.4 0 0 1 0 8.8" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (status === "speaking") {
+    return <SpeakingPillWave getAiLevel={getAiLevel} />;
+  }
+
+  // Ready state (Set D): calm minimal Apple SF microphone outline
+  return (
+    <span className="sona-status-icon sona-status-icon-ready" aria-hidden="true">
+      <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round">
+        <rect x="6.5" y="2.6" width="5" height="8" rx="2.5" />
+        <path d="M4.2 8.8a4.8 4.8 0 0 0 9.6 0M9 13.6v2" />
+      </svg>
+    </span>
+  );
+}
 
 export function VoiceStage({
   chat,
@@ -260,7 +372,7 @@ export function VoiceStage({
           </div>
 
           <Glass variant="regular" className="sona-status-pill">
-            <span className="sona-status-dot" data-status={status} />
+            <StatusGlyph status={status} micMuted={micMuted} getAiLevel={getAiLevel} />
             <span>
               {micMuted && status === "idle"
                 ? "Microphone Muted"
