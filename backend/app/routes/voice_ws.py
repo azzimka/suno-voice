@@ -14,11 +14,22 @@ from ..database import db
 from ..services.chunker import SpeechChunker
 from ..services.llm import stream_llm_reply
 from ..services.memory import update_chat_memories_background
-from ..services.stt import transcribe_audio
+from ..services.stt import MAX_AUDIO_BYTES, transcribe_audio
 from ..services.tts import get_tts_provider
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+INPUT_AUDIO_MAGIC = b"SONA"
+INPUT_AUDIO_HEADER = len(INPUT_AUDIO_MAGIC) + 36
+
+
+def read_turn_id(value: object) -> str | None:
+    if not isinstance(value, str) or len(value) != 36:
+        return None
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return None
 
 
 def pack_audio_frame(meta: dict[str, Any], wav_bytes: bytes) -> bytes:
@@ -40,6 +51,7 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
     await websocket.accept()
     send_lock = asyncio.Lock()
     active_task: asyncio.Task[None] | None = None
+    active_turn_id: str | None = None
     background_tasks: set[asyncio.Task[Any]] = set()
 
     async def safe_send_json(payload: dict[str, Any]) -> None:
@@ -51,7 +63,7 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
             await websocket.send_bytes(data)
 
     async def cancel_active_turn() -> None:
-        nonlocal active_task
+        nonlocal active_task, active_turn_id
         if active_task and not active_task.done():
             active_task.cancel()
             try:
@@ -59,14 +71,20 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
             except (asyncio.CancelledError, Exception):
                 pass
         active_task = None
+        active_turn_id = None
 
-    async def run_turn(audio_bytes: bytes | None = None, text_override: str | None = None) -> None:
-        turn_id = uuid.uuid4().hex[:10]
+    async def run_turn(
+        turn_id: str,
+        audio_bytes: bytes | None = None,
+        text_override: str | None = None,
+    ) -> None:
         try:
             # Always fetch freshest chat settings (role/voice/model may have been edited mid-session)
             current_chat = await db.get_chat(chat_id)
             if not current_chat:
-                await safe_send_json({"type": "error", "message": "Chat no longer exists."})
+                await safe_send_json(
+                    {"type": "error", "turn_id": turn_id, "message": "Chat no longer exists."}
+                )
                 return
 
             # 1. STT (if audio)
@@ -80,18 +98,18 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
                 await safe_send_json({"type": "state", "status": "idle", "turn_id": turn_id})
                 return
 
-            # Immediately confirm exact received transcript to the user
+            history = await db.list_messages(chat_id, limit=settings.HISTORY_WINDOW)
+            user_message = await db.add_message(chat_id, "user", user_text)
             await safe_send_json(
                 {
                     "type": "user_transcript_final",
                     "turn_id": turn_id,
                     "text": user_text,
+                    "message": user_message,
                 }
             )
 
-            history = await db.list_messages(chat_id, limit=settings.HISTORY_WINDOW)
             memories = await db.list_memories(chat_id)
-            await db.add_message(chat_id, "user", user_text)
 
             await safe_send_json({"type": "state", "status": "thinking", "turn_id": turn_id})
 
@@ -161,7 +179,13 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
             sender_task = asyncio.create_task(ordered_sender())
 
             try:
-                async for token in stream_llm_reply(current_chat, history, memories, user_text):
+                async for token in stream_llm_reply(
+                    current_chat,
+                    history,
+                    memories,
+                    user_text,
+                    input_source="voice" if audio_bytes is not None else "text",
+                ):
                     full_reply_parts.append(token)
                     await safe_send_json(
                         {
@@ -192,12 +216,13 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
 
             full_reply = "".join(full_reply_parts).strip()
             if full_reply:
-                await db.add_message(chat_id, "assistant", full_reply)
+                assistant_message = await db.add_message(chat_id, "assistant", full_reply)
                 await safe_send_json(
                     {
                         "type": "turn_complete",
                         "turn_id": turn_id,
                         "full_text": full_reply,
+                        "message": assistant_message,
                     }
                 )
 
@@ -232,7 +257,7 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
                     {
                         "type": "error",
                         "turn_id": turn_id,
-                        "message": str(exc),
+                        "message": "Voice turn failed. Please try again.",
                     }
                 )
                 await safe_send_json({"type": "state", "status": "idle", "turn_id": turn_id})
@@ -248,24 +273,49 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
 
             if incoming.get("bytes") is not None:
                 audio_data = incoming["bytes"]
+                turn_id = str(uuid.uuid4())
+                if audio_data.startswith(INPUT_AUDIO_MAGIC):
+                    turn_id = read_turn_id(
+                        audio_data[len(INPUT_AUDIO_MAGIC):INPUT_AUDIO_HEADER].decode("ascii", "replace")
+                    )
+                    audio_data = audio_data[INPUT_AUDIO_HEADER:]
+                    if not turn_id or not audio_data.startswith(b"RIFF"):
+                        await safe_send_json(
+                            {"type": "error", "turn_id": turn_id, "message": "Invalid recording."}
+                        )
+                        continue
+                if len(audio_data) > MAX_AUDIO_BYTES:
+                    await safe_send_json(
+                        {"type": "error", "turn_id": turn_id, "message": "Recording is too large."}
+                    )
+                    continue
                 await cancel_active_turn()
-                active_task = asyncio.create_task(run_turn(audio_bytes=audio_data))
+                active_turn_id = turn_id
+                active_task = asyncio.create_task(run_turn(turn_id, audio_bytes=audio_data))
 
             elif incoming.get("text") is not None:
                 try:
                     msg = json.loads(incoming["text"])
                 except json.JSONDecodeError:
                     continue
+                if not isinstance(msg, dict):
+                    continue
 
                 msg_type = msg.get("type")
                 if msg_type == "interrupt":
-                    await cancel_active_turn()
-                    await safe_send_json({"type": "state", "status": "idle"})
+                    if "turn_id" not in msg:
+                        await cancel_active_turn()
+                        await safe_send_json({"type": "state", "status": "idle"})
+                    else:
+                        turn_id = read_turn_id(msg["turn_id"])
+                        if turn_id and turn_id == active_turn_id:
+                            await cancel_active_turn()
                 elif msg_type == "text_input":
                     text = str(msg.get("text") or "").strip()
                     if text:
                         await cancel_active_turn()
-                        active_task = asyncio.create_task(run_turn(text_override=text))
+                        active_turn_id = read_turn_id(msg.get("turn_id")) or str(uuid.uuid4())
+                        active_task = asyncio.create_task(run_turn(active_turn_id, text_override=text))
                 elif msg_type == "ping":
                     await safe_send_json({"type": "pong"})
     except WebSocketDisconnect:

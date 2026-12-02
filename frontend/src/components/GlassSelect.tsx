@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Glass } from "glisse";
 
 export interface GlassSelectOption {
   value: string;
@@ -81,7 +80,12 @@ export function GlassSelect({
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const optionsRef = useRef(options);
+  const hasActionRef = useRef(Boolean(renderOptionAction));
   const listId = useId();
+
+  optionsRef.current = options;
+  hasActionRef.current = Boolean(renderOptionAction);
 
   const setOpen = useCallback(
     (next: boolean | ((prev: boolean) => boolean)) => {
@@ -99,11 +103,12 @@ export function GlassSelect({
   const updatePosition = useCallback(() => {
     const el = triggerRef.current;
     if (!el) return;
+    const opts = optionsRef.current;
     const rect = el.getBoundingClientRect();
-    const hasSublabels = options.some((o) => Boolean(o.sublabel));
+    const hasSublabels = opts.some((o) => Boolean(o.sublabel));
     const itemHeight = hasSublabels ? 52 : 38;
     const menuPadding = 12;
-    const estimatedHeight = Math.min(340, options.length * itemHeight + menuPadding);
+    const estimatedHeight = Math.min(340, opts.length * itemHeight + menuPadding);
     const gap = 6;
     const margin = 14;
     const spaceBelow = window.innerHeight - rect.bottom - margin - gap;
@@ -112,29 +117,45 @@ export function GlassSelect({
     const openUp = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
     const available = openUp ? spaceAbove : spaceBelow;
     const maxHeight = Math.max(120, Math.min(328, available - menuPadding));
-    const minMenuWidth = renderOptionAction ? 268 : 186;
+    const minMenuWidth = hasActionRef.current ? 268 : 186;
     const width = Math.min(window.innerWidth - 24, Math.max(rect.width, minMenuWidth));
-    const left = Math.min(rect.left, window.innerWidth - width - 12);
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+    const nextTop = openUp ? undefined : rect.bottom + gap;
+    const nextBottom = openUp ? window.innerHeight - rect.top + gap : undefined;
+    const nextDir: "down" | "up" = openUp ? "up" : "down";
 
-    setCoords({
-      left: Math.max(12, left),
-      width,
-      top: openUp ? undefined : rect.bottom + gap,
-      bottom: openUp ? window.innerHeight - rect.top + gap : undefined,
-      direction: openUp ? "up" : "down",
-      maxHeight,
+    setCoords((prev) => {
+      if (
+        prev &&
+        prev.left === left &&
+        prev.width === width &&
+        prev.top === nextTop &&
+        prev.bottom === nextBottom &&
+        prev.direction === nextDir &&
+        prev.maxHeight === maxHeight
+      ) {
+        return prev;
+      }
+      return {
+        left,
+        width,
+        top: nextTop,
+        bottom: nextBottom,
+        direction: nextDir,
+        maxHeight,
+      };
     });
-  }, [options, renderOptionAction]);
+  }, []);
 
   useLayoutEffect(() => {
     if (!open) return;
     updatePosition();
     const idx = Math.max(
       0,
-      options.findIndex((o) => o.value === value)
+      optionsRef.current.findIndex((o) => o.value === value)
     );
     setActiveIndex(idx);
-  }, [open, options, value, updatePosition]);
+  }, [open, value, updatePosition]);
 
   useEffect(() => {
     if (!open) return;
@@ -173,7 +194,10 @@ export function GlassSelect({
       }
     };
 
-    const onReposition = () => updatePosition();
+    const onReposition = (e: Event) => {
+      if (e.target instanceof Node && menuRef.current?.contains(e.target)) return;
+      updatePosition();
+    };
 
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onKeyDown, true);
@@ -192,8 +216,7 @@ export function GlassSelect({
 
   return (
     <div className="sona-select-wrap" style={style}>
-      <Glass
-        interactive
+      <div
         className="sona-select-trigger-glass"
         data-open={open ? "true" : "false"}
       >
@@ -210,7 +233,7 @@ export function GlassSelect({
           <span className="sona-select-value">{selected?.label ?? ""}</span>
           <ChevronDownIcon open={open} />
         </button>
-      </Glass>
+      </div>
 
       {open && coords
         ? createPortal(
@@ -225,7 +248,7 @@ export function GlassSelect({
                 bottom: coords.bottom,
               }}
             >
-              <Glass variant="regular" className="sona-select-menu">
+              <div className="sona-select-menu">
                 <div
                   id={listId}
                   role="listbox"
@@ -275,7 +298,7 @@ export function GlassSelect({
                     );
                   })}
                 </div>
-              </Glass>
+              </div>
             </div>,
             portalTarget
           )

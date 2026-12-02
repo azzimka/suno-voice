@@ -1,0 +1,7 @@
+# Replace api.yourdomain.com with your actual domain pointing to your Oracle Cloud VM public IP.
+# Caddy automatically provisions Let's Encrypt HTTPS certificates and proxies WebSockets (/ws/*).
+api.yourdomain.com {
+    encode gzip zstd
+
+    reverse_proxy 127.0.0.1:8000
+}

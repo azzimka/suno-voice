@@ -361,4 +361,9 @@ class Database:
             await conn.close()
 
 
-db = Database()
+if settings.DB_BACKEND == "firestore":
+    from .firestore_db import FirestoreDatabase
+
+    db: Database | FirestoreDatabase = FirestoreDatabase()
+else:
+    db = Database()

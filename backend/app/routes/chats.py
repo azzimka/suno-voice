@@ -1,24 +1,32 @@
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 
 from ..database import db
 from ..schemas import ChatCreate, ChatUpdate, MemoryCreate, MemoryUpdate, VoicePreviewRequest
-from ..services.stt import transcribe_audio
+from ..services.stt import MAX_AUDIO_BYTES, transcribe_audio
 from ..services.tts import get_tts_provider
 from ..voices import LLM_MODELS, ORPHEUS_VOICES, ROLE_ICON_KEYS, VALID_VOICE_IDS
 
 router = APIRouter(prefix="/api", tags=["sona"])
+logger = logging.getLogger(__name__)
 
 
 @router.post("/transcribe-live")
 async def transcribe_live(file: UploadFile = File(...)):
     """Lightweight interim STT endpoint for word-by-word live user transcription."""
-    audio_bytes = await file.read()
+    audio_bytes = await file.read(MAX_AUDIO_BYTES + 1)
+    if len(audio_bytes) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Recording is too large.")
     try:
         text = await transcribe_audio(audio_bytes, filename=file.filename or "live.webm")
-    except Exception:
-        return {"text": ""}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("Live transcription failed", exc_info=True)
+        raise HTTPException(status_code=502, detail="Live transcription is unavailable.") from exc
     return {"text": text}
 
 

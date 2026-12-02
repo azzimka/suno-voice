@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Button, Glass, Input, Modal, SegmentedControl } from "glisse";
+import { memo, useEffect, useState } from "react";
+import { Button, Input, Modal, SegmentedControl } from "glisse";
 import type { AppMeta, ChatPayload, ChatSession } from "../types/voice";
 import { GlassSelect } from "./GlassSelect";
 import { PauseAudioIcon, PlayAudioIcon } from "./icons/CustomGlyphs";
@@ -17,7 +17,7 @@ interface RoleSetupModalProps {
   onSubmit: (payload: ChatPayload) => Promise<void>;
 }
 
-export function RoleSetupModal({
+export const RoleSetupModal = memo(function RoleSetupModal({
   open,
   onOpenChange,
   meta,
@@ -98,7 +98,7 @@ export function RoleSetupModal({
             <span id="sona-instructions-hint" className="sona-hint">
               Describe who they are, their qualities, tone of voice, and how they should talk with you.
             </span>
-            <Glass variant="regular" className="sona-textarea-glass">
+            <div className="sona-textarea-glass">
               <textarea
                 id="sona-role-instructions"
                 aria-describedby="sona-instructions-hint"
@@ -107,7 +107,7 @@ export function RoleSetupModal({
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
               />
-            </Glass>
+            </div>
           </div>
 
           <div className="sona-voice-model-row">
@@ -191,4 +191,4 @@ export function RoleSetupModal({
       </Modal.Footer>
     </Modal>
   );
-}
+});

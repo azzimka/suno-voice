@@ -48,7 +48,13 @@ class ShaderErrorBoundary extends Component<
  * - Graceful static CSS gradient fallback if WebGL2 is unavailable
  * - Marked with data-glisse-backdrop="" so Glisse Liquid Glass refracts cleanly
  */
-export const AmbientBackdrop = memo(function AmbientBackdrop() {
+interface AmbientBackdropProps {
+  paused?: boolean;
+}
+
+export const AmbientBackdrop = memo(function AmbientBackdrop({
+  paused = false,
+}: AmbientBackdropProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [webglReady, setWebglReady] = useState<boolean>(() => detectWebGL2());
   const [reducedMotion, setReducedMotion] = useState<boolean>(() =>
@@ -100,7 +106,7 @@ export const AmbientBackdrop = memo(function AmbientBackdrop() {
       >
         <MeshGradient
           colors={MESH_COLORS}
-          speed={reducedMotion || !tabVisible ? 0 : 1}
+          speed={reducedMotion || !tabVisible || paused ? 0 : 1}
           scale={1}
           distortion={0.8}
           swirl={0.1}

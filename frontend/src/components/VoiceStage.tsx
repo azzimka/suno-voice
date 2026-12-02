@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { Button, Glass, Spinner, Toolbar, ToolbarTitle, useSidebar } from "glisse";
 import type { ChatSession, VoiceStatus } from "../types/voice";
 import { AppleSubtitles } from "./AppleSubtitles";
@@ -22,9 +22,13 @@ interface VoiceStageProps {
   aiSubtitleWords: string[];
   aiSubtitleRevealedCount: number;
   aiSubtitlePrev: string;
+  awaitingAiReply: boolean;
   userInterimText: string;
   userFinalText: string;
+  previousUserText: string;
+  voiceInputPhase: "listening" | "transcribing" | null;
   memoryCount: number;
+  overlayOpen?: boolean;
   errorBanner: string | null;
   getMicLevel: () => number;
   getAiLevel: () => number;
@@ -162,7 +166,7 @@ function StatusGlyph({
   );
 }
 
-export function VoiceStage({
+export const VoiceStage = memo(function VoiceStage({
   chat,
   status,
   connected,
@@ -172,9 +176,13 @@ export function VoiceStage({
   aiSubtitleWords,
   aiSubtitleRevealedCount,
   aiSubtitlePrev,
+  awaitingAiReply,
   userInterimText,
   userFinalText,
+  previousUserText,
+  voiceInputPhase,
   memoryCount,
+  overlayOpen = false,
   errorBanner,
   getMicLevel,
   getAiLevel,
@@ -189,7 +197,8 @@ export function VoiceStage({
   onSendText,
   onDismissError,
 }: VoiceStageProps) {
-  const { open: sidebarOpen } = useSidebar();
+  const { open: sidebarOpen, isMobile } = useSidebar();
+  const desktopSidebarOpen = sidebarOpen && !isMobile;
   const orbCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const statusRef = useRef(status);
   const getMicRef = useRef(getMicLevel);
@@ -207,81 +216,181 @@ export function VoiceStage({
     if (!ctx) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const size = 248;
+    const size = 188;
     canvas.width = size * dpr;
     canvas.height = size * dpr;
     ctx.scale(dpr, dpr);
 
-    let rafId = 0;
-    let lastDraw = 0;
-    let smooth = 0;
+    const cx = size / 2;
+    const cy = size / 2;
+    const baseRadius = 66; // Exact perimeter of the 132x132 circular glass lens
+    const points = 72;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const renderFrame = (now: number) => {
+    let rafId = 0;
+    let lastNow = 0;
+    let lastDraw = 0;
+    let smoothEnergy = 0;
+    let smoothRadius = baseRadius;
+    let phase = 0;
+
+    const strokeClosedWave = (
+      currentRadius: number,
+      radiusOffset: number,
+      amp: number,
+      p1: number,
+      p2: number,
+      p3: number,
+      f1: number,
+      f2: number,
+      f3: number,
+      strokeStyle: string | CanvasGradient,
+      lineWidth: number
+    ) => {
+      const xs = new Float32Array(points);
+      const ys = new Float32Array(points);
+      for (let i = 0; i < points; i++) {
+        const theta = (i / points) * Math.PI * 2;
+        const ripple =
+          Math.sin(theta * f1 + p1) * 0.52 +
+          Math.sin(theta * f2 - p2) * 0.31 +
+          Math.cos(theta * f3 + p3) * 0.17;
+        const r = currentRadius + radiusOffset + ripple * amp;
+        xs[i] = cx + Math.cos(theta) * r;
+        ys[i] = cy + Math.sin(theta) * r;
+      }
+
+      ctx.beginPath();
+      const firstMidX = (xs[points - 1] + xs[0]) * 0.5;
+      const firstMidY = (ys[points - 1] + ys[0]) * 0.5;
+      ctx.moveTo(firstMidX, firstMidY);
+      for (let i = 0; i < points; i++) {
+        const next = (i + 1) % points;
+        const midX = (xs[i] + xs[next]) * 0.5;
+        const midY = (ys[i] + ys[next]) * 0.5;
+        ctx.quadraticCurveTo(xs[i], ys[i], midX, midY);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+    };
+
+    const renderFrame = (dtSec: number) => {
       ctx.clearRect(0, 0, size, size);
 
       const st = statusRef.current;
-      const energy =
+      const targetEnergy =
         st === "speaking"
-          ? Math.max(0.18, getAiRef.current())
+          ? Math.max(0.32, Math.min(1, getAiRef.current() * 1.45))
           : st === "listening"
-          ? Math.max(0.14, getMicRef.current())
+          ? Math.max(0.28, Math.min(1, getMicRef.current() * 1.45))
           : st === "thinking" || st === "transcribing"
-          ? 0.22 + 0.1 * Math.sin(now * 0.005)
-          : 0.04;
+          ? 0.22
+          : 0.0;
 
-      smooth += (energy - smooth) * 0.18;
-      const cx = size / 2;
-      const cy = size / 2;
-      const t = now * 0.0022;
+      // Silky continuous interpolation so transitions between calm sea and active tide never jump
+      smoothEnergy += (targetEnergy - smoothEnergy) * 0.14;
+      const targetRadius = st !== "idle" ? baseRadius * 1.04 : baseRadius;
+      smoothRadius += (targetRadius - smoothRadius) * 0.16;
+      const waveSpeed = 0.85 + smoothEnergy * 2.4;
+      phase += dtSec * waveSpeed;
 
-      const palette =
-        st === "listening"
-          ? ["14, 165, 233", "56, 189, 248"]
-          : st === "thinking" || st === "transcribing"
-          ? ["99, 102, 241", "139, 92, 246"]
-          : ["0, 122, 255", "99, 102, 241"];
+      // Calm ocean swell at rest (~1.8px), lively cresting waves when speaking/listening (~5-9px)
+      const amp = 1.85 + smoothEnergy * 6.8;
 
-      for (let i = 0; i < 3; i++) {
-        const baseR = 74 + i * 16 + smooth * (18 + i * 8);
-        const pulse =
-          st === "idle"
-            ? 0
-            : Math.sin(t * (1.2 + i * 0.35) + i * 1.4) * (2.5 + smooth * 5);
-        const r = Math.min(118, baseR + pulse);
-        const alpha = Math.max(0.08, (0.34 - i * 0.08) * (0.5 + smooth * 1.1));
-
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(${palette[i % 2]}, ${alpha.toFixed(3)})`;
-        ctx.lineWidth = i === 0 ? 2 : 1.3;
-        ctx.stroke();
+      const grad = ctx.createLinearGradient(
+        cx - smoothRadius,
+        cy - smoothRadius,
+        cx + smoothRadius,
+        cy + smoothRadius
+      );
+      if (st === "listening") {
+        grad.addColorStop(0, "rgba(14, 165, 233, 0.72)");
+        grad.addColorStop(0.5, "rgba(56, 189, 248, 0.82)");
+        grad.addColorStop(1, "rgba(99, 102, 241, 0.62)");
+      } else if (st === "thinking" || st === "transcribing") {
+        grad.addColorStop(0, "rgba(99, 102, 241, 0.68)");
+        grad.addColorStop(0.5, "rgba(129, 140, 248, 0.72)");
+        grad.addColorStop(1, "rgba(56, 189, 248, 0.62)");
+      } else if (st === "speaking") {
+        grad.addColorStop(0, "rgba(0, 122, 255, 0.82)");
+        grad.addColorStop(0.5, "rgba(56, 189, 248, 0.86)");
+        grad.addColorStop(1, "rgba(139, 92, 246, 0.72)");
+      } else {
+        grad.addColorStop(0, "rgba(56, 189, 248, 0.48)");
+        grad.addColorStop(0.5, "rgba(96, 165, 250, 0.52)");
+        grad.addColorStop(1, "rgba(167, 139, 250, 0.46)");
       }
+
+      // Layer 1: Soft translucent liquid undertow hugging the rim
+      strokeClosedWave(
+        smoothRadius,
+        1.2,
+        amp * 1.05,
+        phase * 1.0,
+        phase * 0.78,
+        phase * 0.55,
+        3,
+        5,
+        2,
+        `rgba(96, 165, 250, ${(0.18 + smoothEnergy * 0.18).toFixed(3)})`,
+        4.5 + smoothEnergy * 2.5
+      );
+
+      // Layer 2: Primary ocean-wave glass border
+      strokeClosedWave(
+        smoothRadius,
+        0.4,
+        amp,
+        phase * 1.15,
+        phase * 0.88,
+        phase * 0.62,
+        3,
+        5,
+        2,
+        grad,
+        1.9 + smoothEnergy * 0.65
+      );
+
+      // Layer 3: Sunlit white liquid-glass wave crest gliding opposite phase
+      strokeClosedWave(
+        smoothRadius,
+        -0.4,
+        amp * 0.82,
+        -phase * 0.92 + 1.4,
+        phase * 1.22 + 0.6,
+        -phase * 0.7,
+        4,
+        2,
+        6,
+        `rgba(255, 255, 255, ${(0.62 + smoothEnergy * 0.28).toFixed(3)})`,
+        1.35
+      );
     };
 
-    // Draw one clean static frame when idle (0 FPS CPU/GPU cost); animate at 30fps only when active
-    if (status === "idle") {
+    if (reducedMotion || overlayOpen) {
       renderFrame(0);
       return;
     }
 
     const draw = (now: number) => {
       rafId = window.requestAnimationFrame(draw);
-      if (now - lastDraw < 32) return;
+      if (now - lastDraw < 32) return; // Smooth ~30fps cap for low GPU/CPU footprint
+      const dtSec = lastNow ? Math.min(0.08, (now - lastNow) / 1000) : 0.032;
+      lastNow = now;
       lastDraw = now;
-      renderFrame(now);
+      renderFrame(dtSec);
     };
 
     rafId = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(rafId);
-  }, [chat, status]);
+  }, [chat, overlayOpen]);
 
   if (!chat) {
     return (
-      <main className="sona-stage">
-        <div
-          className="sona-toolbar-wrap"
-          data-sidebar-collapsed={!sidebarOpen ? "true" : "false"}
-        >
+      <main className="sona-stage" data-sidebar-open={desktopSidebarOpen ? "true" : "false"}>
+        <div className="sona-toolbar-wrap">
           <Toolbar
             aria-label="Sona navigation"
             items={[
@@ -310,11 +419,8 @@ export function VoiceStage({
   const modelLabel = chat.model.includes("120b") ? "GPT-4" : "Qwen 3.8";
 
   return (
-    <main className="sona-stage">
-      <div
-        className="sona-toolbar-wrap"
-        data-sidebar-collapsed={!sidebarOpen ? "true" : "false"}
-      >
+    <main className="sona-stage" data-sidebar-open={desktopSidebarOpen ? "true" : "false"}>
+      <div className="sona-toolbar-wrap">
         <Toolbar
           aria-label="Active conversation controls"
           items={[
@@ -408,6 +514,7 @@ export function VoiceStage({
             words={aiSubtitleWords}
             revealedCount={aiSubtitleRevealedCount}
             previousText={aiSubtitlePrev}
+            isThinking={status === "thinking" || status === "transcribing" || awaitingAiReply}
             isSpeaking={status === "speaking"}
           />
 
@@ -415,8 +522,8 @@ export function VoiceStage({
             visible={showUserTranscript}
             interimText={userInterimText}
             finalText={userFinalText}
-            isListening={status === "listening"}
-            isTranscribing={status === "transcribing"}
+            previousText={previousUserText}
+            phase={voiceInputPhase}
           />
         </div>
       </div>
@@ -436,4 +543,4 @@ export function VoiceStage({
       />
     </main>
   );
-}
+});

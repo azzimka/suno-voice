@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import {
   Button,
   ScrollArea,
@@ -26,7 +26,7 @@ interface ChatSidebarProps {
   onRequestDeleteChat: (chat: ChatSession) => void;
 }
 
-export function ChatSidebar({
+export const ChatSidebar = memo(function ChatSidebar({
   chats,
   activeChatId,
   onSelectChat,
@@ -133,4 +133,4 @@ export function ChatSidebar({
       </ScrollArea>
     </Sidebar>
   );
-}
+});

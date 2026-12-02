@@ -10,8 +10,7 @@ import { VoiceStage } from "./components/VoiceStage";
 import { api } from "./lib/api";
 import { VoiceAudioCapture } from "./lib/audioCapture";
 import { GaplessAudioPlayer } from "./lib/audioPlayer";
-import { LiveSpeechPreview } from "./lib/speechPreview";
-import { VoiceSocketClient } from "./lib/voiceSocket";
+import { createTurnId, VoiceSocketClient } from "./lib/voiceSocket";
 import type {
   AppMeta,
   ChatMemory,
@@ -55,8 +54,11 @@ export default function App() {
   const [aiSubtitleWords, setAiSubtitleWords] = useState<string[]>([]);
   const [aiSubtitleRevealedCount, setAiSubtitleRevealedCount] = useState(0);
   const [aiSubtitlePrev, setAiSubtitlePrev] = useState("");
+  const [awaitingAiReply, setAwaitingAiReply] = useState(false);
   const [userInterimText, setUserInterimText] = useState("");
   const [userFinalText, setUserFinalText] = useState("");
+  const [previousUserText, setPreviousUserText] = useState("");
+  const [voiceInputPhase, setVoiceInputPhase] = useState<"listening" | "transcribing" | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   // Overlays
@@ -72,16 +74,16 @@ export default function App() {
   // Imperative audio / WS engines (kept in refs to prevent re-renders)
   const playerRef = useRef<GaplessAudioPlayer | null>(null);
   const captureRef = useRef<VoiceAudioCapture | null>(null);
-  const speechPreviewRef = useRef<LiveSpeechPreview | null>(null);
+  const micToggleInProgressRef = useRef(false);
   const socketRef = useRef<VoiceSocketClient | null>(null);
-  const activeTurnRef = useRef<string>("");
+  const activeTurnRef = useRef<string | null>(null);
+  const voiceInputRef = useRef<{ id: string; phase: "listening" | "transcribing" } | null>(null);
+  const confirmedCaptionRef = useRef("");
   const previewSeqRef = useRef(0);
   const voiceCacheRef = useRef<Map<string, ArrayBuffer>>(new Map());
 
   // Interim live Whisper STT tracking (prevents overlapping requests & stale updates)
-  const interimInFlightRef = useRef(false);
   const interimAbortRef = useRef<AbortController | null>(null);
-  const utteranceGenRef = useRef(0);
   const showUserTranscriptRef = useRef(showUserTranscript);
   showUserTranscriptRef.current = showUserTranscript;
 
@@ -122,10 +124,44 @@ export default function App() {
     };
   }, []);
 
-  // Initialize GaplessAudioPlayer, SpeechPreview, and AudioCapture once
+  const abortInterim = useCallback(() => {
+    interimAbortRef.current?.abort();
+    interimAbortRef.current = null;
+  }, []);
+
+  const clearVoiceInput = useCallback(() => {
+    voiceInputRef.current = null;
+    abortInterim();
+    setUserInterimText("");
+    setVoiceInputPhase(null);
+  }, [abortInterim]);
+
+  const advanceUserCaption = useCallback(() => {
+    if (confirmedCaptionRef.current) {
+      setPreviousUserText(confirmedCaptionRef.current);
+      confirmedCaptionRef.current = "";
+      setUserFinalText("");
+    }
+  }, []);
+
+  const stopAiAudioOnly = useCallback(() => {
+    playerRef.current?.stopAll();
+    playerRef.current?.resetSubtitles();
+    captureRef.current?.setAiSpeaking(false);
+  }, []);
+
+  const resetAiPlayback = useCallback(() => {
+    stopAiAudioOnly();
+    setAwaitingAiReply(false);
+    setAiSubtitleWords([]);
+    setAiSubtitleRevealedCount(0);
+    setAiSubtitlePrev("");
+  }, [stopAiAudioOnly]);
+
   useEffect(() => {
     const player = new GaplessAudioPlayer({
       onSubtitleProgress: ({ words, revealedCount, previousText }) => {
+        setAwaitingAiReply(false);
         setAiSubtitleWords(words);
         setAiSubtitleRevealedCount(revealedCount);
         setAiSubtitlePrev(previousText);
@@ -136,121 +172,127 @@ export default function App() {
       },
       onPlaybackIdle: () => {
         captureRef.current?.setAiSpeaking(false);
+        setAwaitingAiReply(false);
         setStatus((prev) => (prev === "speaking" ? "idle" : prev));
       },
     });
     playerRef.current = player;
 
-    const preview = new LiveSpeechPreview((interim) => {
-      if (interim) {
-        setUserInterimText((prev) => (interim.length >= prev.length ? interim : prev));
-      }
-    });
-    speechPreviewRef.current = preview;
-
     const capture = new VoiceAudioCapture({
       onSpeechStart: () => {
-        utteranceGenRef.current += 1;
-        interimAbortRef.current?.abort();
-        interimInFlightRef.current = false;
+        const socket = socketRef.current;
+        if (!socket?.isReady()) return null;
 
-        if (playerRef.current?.isPlaying()) {
-          playerRef.current.stopAll();
-          captureRef.current?.setAiSpeaking(false);
-          socketRef.current?.sendInterrupt();
-        }
-        speechPreviewRef.current?.clearBuffer();
+        const interrupted = activeTurnRef.current;
+        const id = createTurnId();
+        activeTurnRef.current = id;
+        voiceInputRef.current = { id, phase: "listening" };
+        // Stop AI audio immediately on barge-in, but keep the Clear Glass subtitle card visible
+        // until the user finishes speaking and it transitions cleanly into "Thinking...".
+        stopAiAudioOnly();
+        setAwaitingAiReply(false);
+        if (interrupted) socket.sendInterrupt(interrupted);
+        abortInterim();
+        advanceUserCaption();
         setUserInterimText("");
+        setVoiceInputPhase("listening");
         setStatus("listening");
+        return id;
       },
-      onInterimAudio: (liveBlob) => {
-        // Real-time word-by-word Groq Whisper preview while user speaks (works in ALL browsers)
-        if (!showUserTranscriptRef.current || interimInFlightRef.current) return;
-        const gen = utteranceGenRef.current;
-        interimInFlightRef.current = true;
+      onInterimAudio: (id, encode) => {
+        if (!showUserTranscriptRef.current || interimAbortRef.current) return;
+        if (voiceInputRef.current?.id !== id || voiceInputRef.current.phase !== "listening") return;
+
         const controller = new AbortController();
         interimAbortRef.current = controller;
-
-        void api
-          .transcribeLive(liveBlob, controller.signal)
-          .then((partial) => {
-            if (gen === utteranceGenRef.current && partial) {
-              setUserInterimText(partial);
+        void (async () => {
+          try {
+            const blob = await encode();
+            if (controller.signal.aborted) return;
+            const text = await api.transcribeLive(blob, controller.signal);
+            if (text && !controller.signal.aborted && voiceInputRef.current?.id === id) {
+              setUserInterimText(text);
             }
-          })
-          .catch(() => {
-            // Aborted or transient network hiccup
-          })
-          .finally(() => {
-            if (interimAbortRef.current === controller) {
-              interimAbortRef.current = null;
-            }
-            interimInFlightRef.current = false;
-          });
+          } catch {
+            // A failed preview leaves the final transcription available.
+          } finally {
+            if (interimAbortRef.current === controller) interimAbortRef.current = null;
+          }
+        })();
       },
-      onUtteranceReady: (blob) => {
-        utteranceGenRef.current += 1;
-        interimAbortRef.current?.abort();
-        interimInFlightRef.current = false;
+      onUtteranceReady: (id, encode) => {
+        if (voiceInputRef.current?.id !== id) return;
+        voiceInputRef.current.phase = "transcribing";
+        abortInterim();
+        setAwaitingAiReply(true);
+        setAiSubtitleWords([]);
+        setAiSubtitleRevealedCount(0);
+        setAiSubtitlePrev("");
+        setVoiceInputPhase("transcribing");
         setStatus("transcribing");
-        void socketRef.current?.sendAudio(blob);
+        const socket = socketRef.current;
+        void (async () => {
+          try {
+            const blob = await encode();
+            if (voiceInputRef.current?.id !== id || socketRef.current !== socket) return;
+            if (!socket?.sendAudio(id, blob)) throw new Error("Recording was not sent. Please try again.");
+          } catch (error) {
+            if (voiceInputRef.current?.id !== id) return;
+            activeTurnRef.current = null;
+            setAwaitingAiReply(false);
+            clearVoiceInput();
+            setStatus("idle");
+            setErrorBanner(error instanceof Error ? error.message : "Recording could not be sent.");
+          }
+        })();
       },
       onError: (msg) => {
+        const recording = voiceInputRef.current;
+        if (recording) {
+          socketRef.current?.sendInterrupt(recording.id);
+          activeTurnRef.current = null;
+          setAwaitingAiReply(false);
+          clearVoiceInput();
+          setStatus("idle");
+        }
+        setMicMuted(true);
         setErrorBanner(msg);
       },
     });
     captureRef.current = capture;
 
     return () => {
-      interimAbortRef.current?.abort();
-      preview.stop();
+      abortInterim();
       capture.dispose();
       player.dispose();
     };
-  }, []);
+  }, [abortInterim, advanceUserCaption, clearVoiceInput, stopAiAudioOnly]);
 
-  // Sync browser SpeechPreview with micMuted & showUserTranscript
+  // Load active chat data & connect persistent WebSocket.
   useEffect(() => {
-    if (!micMuted && showUserTranscript && activeChatId) {
-      speechPreviewRef.current?.start();
-    } else {
-      speechPreviewRef.current?.stop();
-    }
-  }, [micMuted, showUserTranscript, activeChatId]);
-
-  // Load active chat data & connect persistent WebSocket
-  useEffect(() => {
-    socketRef.current?.close();
     socketRef.current = null;
-    playerRef.current?.stopAll();
-    playerRef.current?.resetSubtitles();
-    setAiSubtitleWords([]);
-    setAiSubtitleRevealedCount(0);
-    setAiSubtitlePrev("");
-    setUserInterimText("");
+    activeTurnRef.current = null;
+    confirmedCaptionRef.current = "";
+    captureRef.current?.cancelCurrentRecording();
+    resetAiPlayback();
+    clearVoiceInput();
     setUserFinalText("");
+    setPreviousUserText("");
     setStatus("idle");
     setConnected(false);
+    setMessages([]);
+    setMemories([]);
 
-    if (!activeChatId) {
-      setMessages([]);
-      setMemories([]);
-      return;
-    }
+    if (!activeChatId) return;
 
     let cancelled = false;
     void (async () => {
       try {
         const data = await api.getChat(activeChatId);
         if (cancelled) return;
-        setMessages(data.messages);
+        const loadedIds = new Set(data.messages.map(({ id }) => id));
+        setMessages((current) => [...data.messages, ...current.filter(({ id }) => !loadedIds.has(id))]);
         setMemories(data.memories);
-        const lastAssistant = [...data.messages].reverse().find((m) => m.role === "assistant");
-        if (lastAssistant) {
-          const words = lastAssistant.content.trim().split(/\s+/).filter(Boolean);
-          setAiSubtitleWords(words);
-          setAiSubtitleRevealedCount(words.length);
-        }
       } catch (err) {
         if (!cancelled) {
           setErrorBanner(err instanceof Error ? err.message : "Failed to load conversation.");
@@ -258,62 +300,56 @@ export default function App() {
       }
     })();
 
+    const appendMessage = (message: ChatMessage) => {
+      setMessages((current) => current.some(({ id }) => id === message.id) ? current : [...current, message]);
+    };
+
     const ws = new VoiceSocketClient(activeChatId, {
       onOpen: () => setConnected(true),
-      onClose: () => setConnected(false),
+      onClose: () => {
+        if (voiceInputRef.current) setErrorBanner("Recording was interrupted by a lost connection. Please try again.");
+        activeTurnRef.current = null;
+        captureRef.current?.cancelCurrentRecording();
+        clearVoiceInput();
+        resetAiPlayback();
+        setStatus("idle");
+        setConnected(false);
+      },
       onState: (nextStatus, turnId) => {
-        if (turnId) activeTurnRef.current = turnId;
-        if (nextStatus === "idle" && playerRef.current?.isPlaying()) {
-          return;
+        if (!turnId || activeTurnRef.current !== turnId) return;
+        if (voiceInputRef.current?.phase === "listening") return;
+        if (nextStatus === "idle") {
+          if (voiceInputRef.current?.id === turnId) clearVoiceInput();
+          if (playerRef.current?.isBusy()) return;
+          setAwaitingAiReply(false);
         }
         setStatus(nextStatus);
       },
-      onUserTranscriptFinal: (turnId, text) => {
-        activeTurnRef.current = turnId;
-        setUserFinalText(text);
-        setUserInterimText("");
-        speechPreviewRef.current?.clearBuffer();
-        playerRef.current?.resetSubtitles();
-        setAiSubtitleWords([]);
-        setAiSubtitleRevealedCount(0);
-        setAiSubtitlePrev("");
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `u-${turnId}`,
-            chat_id: activeChatId,
-            role: "user",
-            content: text,
-            created_at: new Date().toISOString(),
-          },
-        ]);
-      },
-      onAiTextDelta: (_turnId, _delta) => {
-        // Subtitles reveal smoothly word-by-word locked to the Web Audio clock
+      onUserTranscriptFinal: (turnId, message) => {
+        appendMessage(message);
+        if (activeTurnRef.current !== turnId) return;
+        clearVoiceInput();
+        setAwaitingAiReply(true);
+        confirmedCaptionRef.current = message.content;
+        setUserFinalText(message.content);
       },
       onAudioChunk: (turnId, _seq, text, wavBuffer) => {
-        if (activeTurnRef.current && turnId !== activeTurnRef.current) return;
-        playerRef.current?.enqueue(text, wavBuffer);
+        if (activeTurnRef.current === turnId) playerRef.current?.enqueue(text, wavBuffer);
       },
-      onTurnComplete: (turnId, fullText) => {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `a-${turnId}`,
-            chat_id: activeChatId,
-            role: "assistant",
-            content: fullText,
-            created_at: new Date().toISOString(),
-          },
-        ]);
-      },
+      onTurnComplete: appendMessage,
       onMemoryUpdated: (updated) => {
         setMemories(updated);
         setChats((prev) =>
           prev.map((c) => (c.id === activeChatId ? { ...c, memory_count: updated.length } : c))
         );
       },
-      onError: (msg) => {
+      onError: (msg, turnId) => {
+        if (turnId && activeTurnRef.current !== turnId) return;
+        setAwaitingAiReply(false);
+        if (turnId && voiceInputRef.current?.id === turnId) {
+          clearVoiceInput();
+          setStatus("idle");
+        }
         setErrorBanner(msg);
       },
     });
@@ -323,34 +359,71 @@ export default function App() {
       cancelled = true;
       ws.close();
     };
-  }, [activeChatId]);
+  }, [activeChatId, clearVoiceInput, resetAiPlayback]);
 
   const handleToggleMic = useCallback(async () => {
-    playerRef.current?.ensureContext();
-    const nextMuted = !micMuted;
-    const ok = await captureRef.current?.setMuted(nextMuted);
-    if (ok) {
+    if (micToggleInProgressRef.current) return;
+    micToggleInProgressRef.current = true;
+    let player = playerRef.current;
+    const playCue = async (muted: boolean) => {
+      try {
+        await player?.playMicrophoneCue(muted);
+      } catch {
+        // Audio feedback is optional when sound output is unavailable.
+      }
+    };
+
+    try {
+      try {
+        player?.ensureContext();
+      } catch {
+        player = null;
+      }
+      const nextMuted = !micMuted;
+      const ok = await captureRef.current?.setMuted(nextMuted, () => playCue(false));
+      if (!ok) return;
+
       setMicMuted(nextMuted);
       if (nextMuted) {
-        interimAbortRef.current?.abort();
-        setUserInterimText("");
-        if (status === "listening") setStatus("idle");
+        void playCue(true);
+        if (voiceInputRef.current) {
+          socketRef.current?.sendInterrupt(voiceInputRef.current.id);
+          activeTurnRef.current = null;
+          setAwaitingAiReply(false);
+          clearVoiceInput();
+          setStatus("idle");
+        }
       }
+    } finally {
+      micToggleInProgressRef.current = false;
     }
-  }, [micMuted, status]);
+  }, [clearVoiceInput, micMuted]);
 
   const handleInterrupt = useCallback(() => {
-    playerRef.current?.stopAll();
-    captureRef.current?.setAiSpeaking(false);
-    socketRef.current?.sendInterrupt();
+    const interrupted = activeTurnRef.current;
+    if (interrupted) socketRef.current?.sendInterrupt(interrupted);
+    activeTurnRef.current = null;
+    captureRef.current?.cancelCurrentRecording();
+    clearVoiceInput();
+    resetAiPlayback();
     setStatus("idle");
-  }, []);
+  }, [clearVoiceInput, resetAiPlayback]);
 
   const handleSendText = useCallback((text: string) => {
+    const id = createTurnId();
+    if (!socketRef.current?.sendText(id, text)) {
+      setErrorBanner("Message was not sent. Please try again.");
+      return;
+    }
+    activeTurnRef.current = id;
     playerRef.current?.ensureContext();
-    playerRef.current?.stopAll();
-    socketRef.current?.sendText(text);
-  }, []);
+    captureRef.current?.cancelCurrentRecording();
+    clearVoiceInput();
+    resetAiPlayback();
+    setAwaitingAiReply(true);
+    advanceUserCaption();
+    setStatus("thinking");
+  }, [advanceUserCaption, clearVoiceInput, resetAiPlayback]);
 
   // Global keyboard shortcuts (ignored when focused in text inputs or modals)
   useEffect(() => {
@@ -479,21 +552,98 @@ export default function App() {
   const getMicLevel = useCallback(() => captureRef.current?.getInputLevel() ?? 0, []);
   const getAiLevel = useCallback(() => playerRef.current?.getOutputLevel() ?? 0, []);
 
+  const handleSelectChat = useCallback((id: string) => setActiveChatId(id), []);
+  const handleNewChat = useCallback(() => {
+    setEditingChat(null);
+    setRoleModalOpen(true);
+  }, []);
+  const handleEditRole = useCallback(() => {
+    if (activeChat) {
+      setEditingChat(activeChat);
+      setRoleModalOpen(true);
+    }
+  }, [activeChat]);
+  const handleOpenMemory = useCallback(() => setMemoryOpen(true), []);
+  const handleOpenTranscript = useCallback(() => setTranscriptOpen(true), []);
+  const handleToggleSubtitles = useCallback(() => setShowAiSubtitles((v) => !v), []);
+  const handleToggleUserTranscript = useCallback(() => setShowUserTranscript((v) => !v), []);
+  const handleDismissError = useCallback(() => setErrorBanner(null), []);
+  const handleRequestDeleteChat = useCallback((c: ChatSession) => setChatToDelete(c), []);
+  const handleRoleModalOpenChange = useCallback((open: boolean) => {
+    setRoleModalOpen(open);
+    if (!open) setEditingChat(null);
+  }, []);
+  const handlePreviewVoice = useCallback(
+    (v: string) => {
+      void handleTogglePreviewVoice(v);
+    },
+    [handleTogglePreviewVoice]
+  );
+
+  const handleAddMemory = useCallback(
+    async (cat: string, fact: string) => {
+      if (!activeChatId) return;
+      const created = await api.addMemory(activeChatId, cat, fact);
+      setMemories((prev) => [created, ...prev]);
+      setChats((prev) =>
+        prev.map((c) =>
+          c.id === activeChatId ? { ...c, memory_count: (c.memory_count ?? 0) + 1 } : c
+        )
+      );
+    },
+    [activeChatId]
+  );
+
+  const handleDeleteMemory = useCallback(
+    async (memId: string) => {
+      if (!activeChatId) return;
+      await api.deleteMemory(memId);
+      setMemories((prev) => prev.filter((m) => m.id !== memId));
+      setChats((prev) =>
+        prev.map((c) =>
+          c.id === activeChatId
+            ? { ...c, memory_count: Math.max(0, (c.memory_count ?? 1) - 1) }
+            : c
+        )
+      );
+    },
+    [activeChatId]
+  );
+
+  const handleClearMemories = useCallback(async () => {
+    if (!activeChatId) return;
+    await api.clearMemories(activeChatId);
+    setMemories([]);
+    setChats((prev) =>
+      prev.map((c) => (c.id === activeChatId ? { ...c, memory_count: 0 } : c))
+    );
+  }, [activeChatId]);
+
+  const handleClearHistory = useCallback(async () => {
+    if (!activeChatId) return;
+    await api.clearMessages(activeChatId);
+    setMessages([]);
+    setAiSubtitleWords([]);
+    setAiSubtitleRevealedCount(0);
+    setAiSubtitlePrev("");
+    setUserFinalText("");
+  }, [activeChatId]);
+
+  const anyOverlayOpen =
+    roleModalOpen || memoryOpen || transcriptOpen || Boolean(chatToDelete);
+
   return (
     <div className="sona-shell">
-      <AmbientBackdrop />
+      <AmbientBackdrop paused={anyOverlayOpen} />
 
       <div className="sona-layout">
         <SidebarProvider defaultOpen>
           <ChatSidebar
             chats={chats}
             activeChatId={activeChatId}
-            onSelectChat={(id) => setActiveChatId(id)}
-            onNewChat={() => {
-              setEditingChat(null);
-              setRoleModalOpen(true);
-            }}
-            onRequestDeleteChat={(c) => setChatToDelete(c)}
+            onSelectChat={handleSelectChat}
+            onNewChat={handleNewChat}
+            onRequestDeleteChat={handleRequestDeleteChat}
           />
 
           <SidebarInset style={{ height: "100%", overflow: "hidden" }}>
@@ -507,30 +657,26 @@ export default function App() {
               aiSubtitleWords={aiSubtitleWords}
               aiSubtitleRevealedCount={aiSubtitleRevealedCount}
               aiSubtitlePrev={aiSubtitlePrev}
+              awaitingAiReply={awaitingAiReply}
               userInterimText={userInterimText}
               userFinalText={userFinalText}
+              previousUserText={previousUserText}
+              voiceInputPhase={voiceInputPhase}
               memoryCount={memories.length}
+              overlayOpen={anyOverlayOpen}
               errorBanner={errorBanner}
               getMicLevel={getMicLevel}
               getAiLevel={getAiLevel}
-              onCreateChat={() => {
-                setEditingChat(null);
-                setRoleModalOpen(true);
-              }}
-              onEditRole={() => {
-                if (activeChat) {
-                  setEditingChat(activeChat);
-                  setRoleModalOpen(true);
-                }
-              }}
-              onOpenMemory={() => setMemoryOpen(true)}
-              onOpenTranscript={() => setTranscriptOpen(true)}
-              onToggleMic={() => void handleToggleMic()}
-              onToggleSubtitles={() => setShowAiSubtitles((v) => !v)}
-              onToggleUserTranscript={() => setShowUserTranscript((v) => !v)}
+              onCreateChat={handleNewChat}
+              onEditRole={handleEditRole}
+              onOpenMemory={handleOpenMemory}
+              onOpenTranscript={handleOpenTranscript}
+              onToggleMic={handleToggleMic}
+              onToggleSubtitles={handleToggleSubtitles}
+              onToggleUserTranscript={handleToggleUserTranscript}
               onInterrupt={handleInterrupt}
               onSendText={handleSendText}
-              onDismissError={() => setErrorBanner(null)}
+              onDismissError={handleDismissError}
             />
           </SidebarInset>
         </SidebarProvider>
@@ -538,16 +684,13 @@ export default function App() {
 
       <RoleSetupModal
         open={roleModalOpen}
-        onOpenChange={(open) => {
-          setRoleModalOpen(open);
-          if (!open) setEditingChat(null);
-        }}
+        onOpenChange={handleRoleModalOpenChange}
         meta={meta}
         editingChat={editingChat}
         saving={savingRole}
         loadingVoiceId={loadingVoiceId}
         playingVoiceId={playingVoiceId}
-        onTogglePreviewVoice={(v) => void handleTogglePreviewVoice(v)}
+        onTogglePreviewVoice={handlePreviewVoice}
         onStopPreviewVoice={handleStopPreviewVoice}
         onSubmit={handleSaveRole}
       />
@@ -559,33 +702,9 @@ export default function App() {
             onOpenChange={setMemoryOpen}
             roleName={activeChat.role_name}
             memories={memories}
-            onAddMemory={async (cat, fact) => {
-              const created = await api.addMemory(activeChat.id, cat, fact);
-              setMemories((prev) => [created, ...prev]);
-              setChats((prev) =>
-                prev.map((c) =>
-                  c.id === activeChat.id ? { ...c, memory_count: (c.memory_count ?? 0) + 1 } : c
-                )
-              );
-            }}
-            onDeleteMemory={async (memId) => {
-              await api.deleteMemory(memId);
-              setMemories((prev) => prev.filter((m) => m.id !== memId));
-              setChats((prev) =>
-                prev.map((c) =>
-                  c.id === activeChat.id
-                    ? { ...c, memory_count: Math.max(0, (c.memory_count ?? 1) - 1) }
-                    : c
-                )
-              );
-            }}
-            onClearMemories={async () => {
-              await api.clearMemories(activeChat.id);
-              setMemories([]);
-              setChats((prev) =>
-                prev.map((c) => (c.id === activeChat.id ? { ...c, memory_count: 0 } : c))
-              );
-            }}
+            onAddMemory={handleAddMemory}
+            onDeleteMemory={handleDeleteMemory}
+            onClearMemories={handleClearMemories}
           />
 
           <TranscriptSheet
@@ -593,14 +712,7 @@ export default function App() {
             onOpenChange={setTranscriptOpen}
             roleName={activeChat.role_name}
             messages={messages}
-            onClearHistory={async () => {
-              await api.clearMessages(activeChat.id);
-              setMessages([]);
-              setAiSubtitleWords([]);
-              setAiSubtitleRevealedCount(0);
-              setAiSubtitlePrev("");
-              setUserFinalText("");
-            }}
+            onClearHistory={handleClearHistory}
           />
         </>
       ) : null}

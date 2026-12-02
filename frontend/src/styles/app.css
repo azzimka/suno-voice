@@ -3,6 +3,10 @@
   --lg-on: #34c759;
   --lg-destructive: #ff3b30;
   --lg-sidebar-width: 268px;
+  --lg-sidebar-glass: rgb(255 255 255 / 0.28);
+  --sona-sidebar-room: 276px;
+  --sona-sidebar-open-ease: 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  --sona-sidebar-close-ease: 260ms cubic-bezier(0.32, 0.72, 0, 1);
   --sona-ink: #0f172a;
   --sona-ink-muted: #475569;
   --sona-ink-subtle: #64748b;
@@ -24,12 +28,21 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
-    "Helvetica Neue", sans-serif;
+  font-family: system-ui, sans-serif;
   color: var(--sona-ink);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background: #ebf6ff;
+}
+
+button,
+input,
+select,
+textarea,
+optgroup,
+kbd,
+.lg-input-trailing kbd {
+  font-family: inherit;
 }
 
 .visually-hidden:where(:not(:focus-within, :active)) {
@@ -60,6 +73,7 @@ body,
   pointer-events: none;
   z-index: 0;
   overflow: hidden;
+  contain: strict;
   background-color: #ebf6ff;
 }
 
@@ -99,6 +113,51 @@ body,
   font-weight: 650;
   letter-spacing: -0.025em;
   color: var(--sona-ink);
+}
+
+/* Pure GPU-composited sidebar transitions (0 layout reflows per frame) */
+.lg-sidebar-wrapper {
+  transition: none !important;
+}
+
+.lg-sidebar-wrapper > .lg-sidebar-inset {
+  border-inline-width: 0 !important;
+  transition: none !important;
+}
+
+.lg-sidebar-panel.lg-glass {
+  --lg-blur: 8px;
+  --lg-rim-shine: 0.72;
+  background-color: var(--lg-sidebar-glass);
+}
+
+.lg-sidebar-wrapper > .lg-sidebar:not([data-mobile]) > .lg-sidebar-panel.lg-glass {
+  will-change: transform, opacity;
+  contain: layout style;
+  transition:
+    translate var(--sona-sidebar-open-ease),
+    opacity 200ms ease,
+    visibility 0s linear 0s;
+}
+
+.lg-sidebar-wrapper > .lg-sidebar[data-state="collapsed"][data-collapsible="offcanvas"]:not([data-mobile]) > .lg-sidebar-panel.lg-glass {
+  opacity: 0;
+  transition:
+    translate var(--sona-sidebar-close-ease),
+    opacity 170ms ease,
+    visibility 0s linear 260ms;
+}
+
+.lg-sidebar:not([data-mobile]) > .lg-sidebar-bar {
+  inset-inline-start: calc(var(--lg-sidebar-inset, 8px) + 8px);
+  transform: translate3d(calc(var(--lg-sidebar-width, 268px) - 52px), 0, 0);
+  will-change: transform;
+  transition: transform var(--sona-sidebar-open-ease);
+}
+
+.lg-sidebar[data-state="collapsed"][data-collapsible="offcanvas"]:not([data-mobile]) > .lg-sidebar-bar {
+  transform: translate3d(0, 0, 0);
+  transition: transform var(--sona-sidebar-close-ease);
 }
 
 .sona-sidebar-header-row {
@@ -227,22 +286,31 @@ body,
   height: 100%;
   width: 100%;
   min-width: 0;
+  overflow: hidden;
 }
 
 .sona-toolbar-wrap {
   position: absolute;
   inset: 12px 16px auto;
   z-index: 2;
-  transition: padding-inline-start 220ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.sona-toolbar-wrap[data-sidebar-collapsed="true"] {
   padding-inline-start: 48px;
 }
 
+.sona-toolbar-wrap .lg-toolbar-title {
+  max-width: clamp(150px, calc(100vw - 480px), 420px);
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+  transition: transform var(--sona-sidebar-close-ease);
+}
+
+.sona-stage[data-sidebar-open="true"] .sona-toolbar-wrap .lg-toolbar-title {
+  transform: translate3d(228px, 0, 0);
+  transition: transform var(--sona-sidebar-open-ease);
+}
+
 @media (max-width: 767px) {
-  .sona-toolbar-wrap {
-    padding-inline-start: 48px;
+  .sona-toolbar-wrap .lg-toolbar-title {
+    max-width: calc(100vw - 220px);
   }
 }
 
@@ -256,6 +324,15 @@ body,
   gap: 20px;
   min-height: 0;
   overflow: hidden;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+  transition: transform var(--sona-sidebar-close-ease);
+}
+
+.sona-stage[data-sidebar-open="true"] .sona-stage-body,
+.sona-stage[data-sidebar-open="true"] .sona-dock-wrap {
+  transform: translate3d(calc(var(--sona-sidebar-room) / 2), 0, 0);
+  transition: transform var(--sona-sidebar-open-ease);
 }
 
 /* Acoustic Presence Orb */
@@ -268,8 +345,8 @@ body,
 
 .sona-orb-frame {
   position: relative;
-  width: 196px;
-  height: 196px;
+  width: 188px;
+  height: 188px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -277,10 +354,11 @@ body,
 
 .sona-orb-canvas {
   position: absolute;
-  inset: -26px;
-  width: 248px;
-  height: 248px;
+  inset: 0;
+  width: 188px;
+  height: 188px;
   pointer-events: none;
+  z-index: 2;
 }
 
 .sona-orb-lens {
@@ -391,13 +469,19 @@ body,
 /* Apple-Style Subtitles & Live User Transcription Stack */
 .sona-captions-stack {
   width: 100%;
-  max-width: 660px;
+  max-width: min(660px, calc(100vw - 324px));
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
   min-height: 112px;
   justify-content: flex-start;
+}
+
+@media (max-width: 767px) {
+  .sona-captions-stack {
+    max-width: 660px;
+  }
 }
 
 .sona-ai-subtitles {
@@ -437,6 +521,81 @@ body,
   color: var(--sona-ink);
 }
 
+/* Persistent Apple-style Thinking state inside Clear Glass AI Subtitles */
+.sona-thinking-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 27px;
+  animation: sona-word-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sona-thinking-glyph {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--sona-ink);
+}
+
+.sona-thinking-glyph svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+
+.sona-thinking-grid {
+  transform-origin: 11px 11px;
+  animation: sona-grid-step 2.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+.sona-thinking-text {
+  font-size: 19px;
+  line-height: 1.44;
+  letter-spacing: -0.015em;
+  font-weight: 560;
+  background: linear-gradient(
+    90deg,
+    rgba(15, 23, 42, 0.42) 0%,
+    #0f172a 48%,
+    rgba(15, 23, 42, 0.42) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sona-thinking-shimmer 2.1s ease-in-out infinite;
+}
+
+@keyframes sona-grid-step {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  25% {
+    transform: rotate(90deg) scale(0.84);
+  }
+  50% {
+    transform: rotate(180deg) scale(1);
+  }
+  75% {
+    transform: rotate(270deg) scale(0.84);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes sona-thinking-shimmer {
+  0% {
+    background-position: 115% 0;
+  }
+  100% {
+    background-position: -115% 0;
+  }
+}
+
 .sona-word-reveal {
   display: inline;
   animation: sona-word-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -473,13 +632,41 @@ body,
   flex-shrink: 0;
 }
 
+.sona-user-transcript-lines {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sona-user-transcript-previous {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin: 0 0 3px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--sona-ink-muted);
+  animation: sona-user-line-rise 160ms ease-out both;
+}
+
+@keyframes sona-user-line-rise {
+  from { transform: translateY(4px); }
+  to { transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sona-user-transcript-previous,
+  .sona-user-transcript .sona-word-reveal {
+    animation: none;
+  }
+}
+
 .sona-user-transcript-text {
   margin: 0;
   font-size: 15px;
   line-height: 1.45;
   color: var(--sona-ink);
-  flex: 1;
-  min-width: 0;
 }
 
 .sona-user-transcript-text[data-interim="true"] {
@@ -496,6 +683,19 @@ body,
   gap: 10px;
   z-index: 2;
   pointer-events: none;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+  transition: transform var(--sona-sidebar-close-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lg-sidebar-panel.lg-glass,
+  .lg-sidebar-bar,
+  .sona-toolbar-wrap .lg-toolbar-title,
+  .sona-stage-body,
+  .sona-dock-wrap {
+    transition: none !important;
+  }
 }
 
 .sona-dock-inner {
@@ -548,7 +748,6 @@ body,
 }
 
 .sona-kbd {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   padding: 1px 5px;
   border-radius: 5px;
@@ -619,6 +818,9 @@ body,
 .sona-textarea-glass {
   border-radius: 16px;
   padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.36);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .sona-textarea {
@@ -687,6 +889,16 @@ body,
   width: 100%;
   display: flex;
   align-items: center;
+  background: rgba(255, 255, 255, 0.48);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.sona-select-trigger-glass:hover,
+.sona-select-trigger-glass[data-open="true"] {
+  background: rgba(255, 255, 255, 0.68);
+  border-color: rgba(15, 23, 42, 0.18);
 }
 
 .sona-select-trigger {
@@ -760,7 +972,12 @@ body,
 .sona-select-menu {
   border-radius: 20px;
   padding: 6px;
-  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.14);
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow:
+    0 18px 42px rgba(15, 23, 42, 0.16),
+    0 2px 8px rgba(15, 23, 42, 0.06);
+  contain: layout paint style;
 }
 
 .sona-select-listbox {
@@ -903,12 +1120,51 @@ body,
   flex-shrink: 0;
 }
 
+/* High-FPS Sheet, Modal & Dialog optimizations (works smoothly on low-end GPUs) */
+.lg-scroll-edge > i {
+  /* Collapse Glisse's 4 stacked backdrop-filter blur overlays (4 extra GPU readbacks/frame)
+     while keeping the pure-CSS alpha mask fade under bars intact. */
+  display: none !important;
+}
+
+.lg-sheet-scroll[data-soften="backdrop"]:has(> .lg-scroll-edge[data-bar]) > :first-child {
+  --lg-edge-fade: linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(0.55 * var(--lg-edge-top-size)),
+    rgb(0 0 0 / 0.55) calc(0.82 * var(--lg-edge-top-size)),
+    #000 calc(var(--lg-edge-top-size) + 10px)
+  );
+  -webkit-mask-image: var(--lg-edge-fade);
+  mask-image: var(--lg-edge-fade);
+}
+
+.lg-sheet-panel.lg-glass,
+.lg-dialog-card.lg-glass {
+  --lg-blur: 10px;
+  --lg-glass: rgb(255 255 255 / 0.8);
+  contain: layout style;
+}
+
+.lg-modal-card.lg-dialog-card.lg-glass {
+  --lg-blur: 8px;
+  --lg-rim-shine: 0.72;
+  --lg-glass: var(--lg-sidebar-glass);
+  background-color: var(--lg-sidebar-glass);
+  contain: layout style;
+}
+
+.lg-sheet-scrim,
+.lg-dialog-scrim {
+  will-change: opacity;
+}
+
 /* Memory & Transcript Sheets */
 .sona-sheet-body {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 4px 2px 16px;
+  padding: 2px 4px 0;
 }
 
 .sona-memory-list,
@@ -928,6 +1184,9 @@ body,
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
 }
 
 .sona-memory-cat {
@@ -947,28 +1206,109 @@ body,
   color: var(--sona-ink);
 }
 
-.sona-msg-bubble {
+/* Clean Apple Messages-style Transcript Sheet */
+.sona-transcript-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 2px 4px 0;
+}
+
+.sona-transcript-subtitle {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--sona-ink-subtle);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 12px 4px;
+}
+
+.sona-transcript-empty {
   border-radius: 18px;
-  padding: 11px 14px;
+  padding: 28px 18px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--sona-ink-subtle);
+  background: rgba(255, 255, 255, 0.45);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.sona-transcript-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 4px 2px 0;
+  list-style: none;
+}
+
+.sona-transcript-row {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.sona-msg-role {
-  font-size: 11px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--sona-ink-subtle);
+.sona-transcript-row[data-sender="user"] {
+  align-items: flex-end;
 }
 
-.sona-msg-content {
+.sona-transcript-row[data-sender="assistant"] {
+  align-items: flex-start;
+}
+
+.sona-transcript-sender {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sona-ink-subtle);
+  padding-inline: 10px;
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sona-transcript-bubble {
+  max-width: 82%;
+  padding: 10px 14px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sona-transcript-bubble[data-sender="user"] {
+  background: rgba(0, 122, 255, 0.13);
+  border: 1px solid rgba(0, 122, 255, 0.18);
+  border-radius: 20px 20px 6px 20px;
+}
+
+.sona-transcript-bubble[data-sender="assistant"] {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  border-radius: 20px 20px 20px 6px;
+}
+
+.sona-transcript-text {
   margin: 0;
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.48;
   color: var(--sona-ink);
   white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sona-transcript-time {
+  font-size: 10.5px;
+  color: var(--sona-ink-subtle);
+  align-self: flex-end;
+  line-height: 1;
+}
+
+.sona-transcript-spacer {
+  height: 44px;
+  flex-shrink: 0;
 }
 
 .sona-error-banner {

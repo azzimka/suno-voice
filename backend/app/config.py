@@ -14,13 +14,18 @@ load_dotenv(BACKEND_DIR / ".env", override=False)
 
 class Settings:
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
-    STT_MODEL: str = os.getenv("SONA_STT_MODEL", "whisper-large-v3-turbo")
+    STT_MODEL: str = "whisper-large-v3"
     DEFAULT_LLM_MODEL: str = os.getenv("SONA_DEFAULT_LLM", "openai/gpt-oss-120b")
     MEMORY_LLM_MODEL: str = os.getenv("SONA_MEMORY_LLM", "openai/gpt-oss-20b")
     TTS_MODEL: str = os.getenv("SONA_TTS_MODEL", "canopylabs/orpheus-v1-english")
     TTS_MAX_CHARS: int = int(os.getenv("SONA_TTS_MAX_CHARS", "180"))
     TTS_CONCURRENCY: int = int(os.getenv("SONA_TTS_CONCURRENCY", "2"))
     HISTORY_WINDOW: int = int(os.getenv("SONA_HISTORY_WINDOW", "24"))
+    DB_BACKEND: str = (
+        os.getenv("SONA_DB_BACKEND")
+        or ("firestore" if os.getenv("K_SERVICE") else "sqlite")
+    ).strip().lower()
+    FIRESTORE_DATABASE: str = os.getenv("SONA_FIRESTORE_DATABASE", "(default)")
     DB_PATH: Path = Path(
         os.getenv("SONA_DB_PATH", str(BACKEND_DIR / "data" / "sona.db"))
     )

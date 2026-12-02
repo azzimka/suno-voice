@@ -142,7 +142,7 @@ export function VoiceInputDock({
     setDraft("");
   };
 
-  const canInterrupt = status === "speaking" || status === "thinking";
+  const canInterrupt = status !== "idle";
 
   return (
     <div className="sona-dock-wrap">
@@ -219,16 +219,16 @@ export function VoiceInputDock({
             {micMuted ? "Muted" : "Mic On"}
           </Button>
 
-          {canInterrupt ? (
-            <Button
-              destructive
-              size="lg"
-              icon={<StopSquareIcon />}
-              aria-label="Stop AI speech (Esc)"
-              data-sona-tooltip="Stop (Esc)"
-              onClick={onInterrupt}
-            />
-          ) : null}
+          <Button
+            variant="glass"
+            destructive={canInterrupt}
+            disabled={!canInterrupt}
+            size="lg"
+            icon={<StopSquareIcon />}
+            aria-label="Stop AI response (Esc)"
+            data-sona-tooltip="Stop (Esc)"
+            onClick={onInterrupt}
+          />
         </div>
 
         <div className="sona-hints-row" aria-hidden="true">

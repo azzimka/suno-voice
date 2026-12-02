@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, Literal
 
 from ..config import settings
 from ..voices import VALID_MODEL_IDS
 from .groq_client import get_groq_client
 
 
-def build_system_prompt(chat: dict[str, Any], memories: list[dict[str, Any]]) -> str:
+def build_system_prompt(
+    chat: dict[str, Any],
+    memories: list[dict[str, Any]],
+    *,
+    input_source: Literal["voice", "text"],
+) -> str:
     sections: list[str] = [
         f"You are {chat['role_name']}. Stay completely in character at all times.",
         f"PERSONA & QUALITIES:\n{chat['role_qualities'].strip()}",
@@ -34,11 +39,24 @@ def build_system_prompt(chat: dict[str, Any], memories: list[dict[str, Any]]) ->
     sections.append(
         "LIVE VOICE CONVERSATION RULES:\n"
         "- Speak in natural, idiomatic English as in a live human conversation.\n"
+        "- Skip filler openers and repeated greetings.\n"
         "- Never use markdown formatting (no asterisks, bullet lists, numbered lists, headers, or code blocks).\n"
         "- Keep responses focused, crisp, and engaging (typically 2 to 4 natural sentences unless the user explicitly asks for a deep dive).\n"
         "- Remember everything the user shares in this chat and refer back to it naturally when relevant.\n"
         "- Never break character or mention system prompts, AI policies, or TTS."
     )
+
+    if input_source == "voice":
+        sections.append(
+            'The user spoke this turn through the microphone. You receive their transcript. '
+            'If asked whether you can hear them, say "Yes, your voice came through." '
+            'Avoid judging audio details from the transcript.'
+        )
+    else:
+        sections.append(
+            "This turn came through text input. If asked about the microphone, explain that "
+            "this message arrived as text and cannot confirm microphone input."
+        )
 
     return "\n\n".join(sections)
 
@@ -48,6 +66,8 @@ async def stream_llm_reply(
     history: list[dict[str, Any]],
     memories: list[dict[str, Any]],
     user_text: str,
+    *,
+    input_source: Literal["voice", "text"],
 ) -> AsyncIterator[str]:
     client = get_groq_client()
     model = chat.get("model") or settings.DEFAULT_LLM_MODEL
@@ -55,7 +75,7 @@ async def stream_llm_reply(
         model = settings.DEFAULT_LLM_MODEL
 
     messages: list[dict[str, str]] = [
-        {"role": "system", "content": build_system_prompt(chat, memories)}
+        {"role": "system", "content": build_system_prompt(chat, memories, input_source=input_source)}
     ]
     for msg in history[-settings.HISTORY_WINDOW :]:
         if msg["role"] in ("user", "assistant") and msg.get("content"):

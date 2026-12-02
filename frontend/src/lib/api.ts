@@ -1,7 +1,8 @@
 import type { AppMeta, ChatMemory, ChatMessage, ChatPayload, ChatSession } from "../types/voice";
+import { apiUrl } from "./endpoints";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetch(apiUrl(url), {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     ...init,
   });
@@ -73,7 +74,7 @@ export const api = {
     request<{ cleared: boolean }>(`/api/chats/${chatId}/memories`, { method: "DELETE" }),
 
   previewVoice: async (voice: string): Promise<ArrayBuffer> => {
-    const res = await fetch("/api/voices/preview", {
+    const res = await fetch(apiUrl("/api/voices/preview"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ voice }),
@@ -86,8 +87,8 @@ export const api = {
 
   transcribeLive: async (blob: Blob, signal?: AbortSignal): Promise<string> => {
     const form = new FormData();
-    form.append("file", blob, "live.webm");
-    const res = await fetch("/api/transcribe-live", {
+    form.append("file", blob, "live.wav");
+    const res = await fetch(apiUrl("/api/transcribe-live"), {
       method: "POST",
       body: form,
       signal,

@@ -62,6 +62,7 @@ export class GaplessAudioPlayer {
   private generation = 0;
   private lastScheduledText = "";
   private playing = false;
+  private pendingDecodes = 0;
   private decodeChain: Promise<void> = Promise.resolve();
   private callbacks: AudioPlayerCallbacks;
 
@@ -87,8 +88,44 @@ export class GaplessAudioPlayer {
     return this.ctx;
   }
 
+  public async playMicrophoneCue(muted: boolean): Promise<void> {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "running") return;
+
+    const tone = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const start = ctx.currentTime;
+    const duration = 0.075;
+    tone.type = "sine";
+    tone.frequency.setValueAtTime(muted ? 620 : 470, start);
+    tone.frequency.exponentialRampToValueAtTime(muted ? 370 : 700, start + duration);
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(0.055, start + 0.009);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + duration - 0.005);
+    gain.gain.linearRampToValueAtTime(0, start + duration);
+    tone.connect(gain).connect(ctx.destination);
+    tone.onended = () => {
+      tone.disconnect();
+      gain.disconnect();
+    };
+    tone.start(start);
+    tone.stop(start + duration);
+
+    // Give speaker playback a short tail before enabling microphone capture.
+    if (!muted) {
+      const outputDelay = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, duration * 1000 + outputDelay + 25);
+      });
+    }
+  }
+
   public isPlaying(): boolean {
     return this.playing;
+  }
+
+  public isBusy(): boolean {
+    return this.playing || this.pendingDecodes > 0;
   }
 
   public getOutputLevel(): number {
@@ -159,6 +196,7 @@ export class GaplessAudioPlayer {
   public enqueue(text: string, wavBuffer: ArrayBuffer): void {
     const gen = this.generation;
     const ctx = this.ensureContext();
+    this.pendingDecodes += 1;
     this.decodeChain = this.decodeChain
       .then(async () => {
         if (gen !== this.generation) return;
@@ -219,6 +257,9 @@ export class GaplessAudioPlayer {
       })
       .catch(() => {
         // Ignore decode errors on cancelled or malformed chunks
+      })
+      .finally(() => {
+        this.pendingDecodes = Math.max(0, this.pendingDecodes - 1);
       });
   }
 
@@ -262,6 +303,7 @@ export class GaplessAudioPlayer {
     this.activeSources.clear();
     this.nextStartTime = 0;
     this.playing = false;
+    this.pendingDecodes = 0;
   }
 
   public resetSubtitles(): void {

@@ -1,15 +1,26 @@
-import type { ChatMemory, VoiceStatus } from "../types/voice";
+import type { ChatMemory, ChatMessage, VoiceStatus } from "../types/voice";
+import { wsUrl } from "./endpoints";
+
+export function createTurnId(): string {
+  if (crypto.randomUUID) return crypto.randomUUID();
+
+  // Text chat can also be used over plain HTTP on the local network.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
 
 export interface VoiceSocketHandlers {
   onOpen?: () => void;
   onClose?: () => void;
   onState: (status: VoiceStatus, turnId?: string) => void;
-  onUserTranscriptFinal: (turnId: string, text: string) => void;
-  onAiTextDelta: (turnId: string, delta: string) => void;
+  onUserTranscriptFinal: (turnId: string, message: ChatMessage) => void;
   onAudioChunk: (turnId: string, seq: number, text: string, wavBuffer: ArrayBuffer) => void;
-  onTurnComplete: (turnId: string, fullText: string) => void;
+  onTurnComplete: (message: ChatMessage) => void;
   onMemoryUpdated: (memories: ChatMemory[]) => void;
-  onError: (message: string) => void;
+  onError: (message: string, turnId?: string) => void;
 }
 
 /**
@@ -23,6 +34,7 @@ export class VoiceSocketClient {
   private closedManually = false;
   private reconnectTimer: number | null = null;
   private decoder = new TextDecoder();
+  private ready = false;
 
   constructor(chatId: string, handlers: VoiceSocketHandlers) {
     this.chatId = chatId;
@@ -31,8 +43,7 @@ export class VoiceSocketClient {
   }
 
   private buildUrl(): string {
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    return `${proto}//${window.location.host}/ws/chat/${this.chatId}`;
+    return wsUrl(`/ws/chat/${this.chatId}`);
   }
 
   private connect(): void {
@@ -41,11 +52,8 @@ export class VoiceSocketClient {
     ws.binaryType = "arraybuffer";
     this.ws = ws;
 
-    ws.onopen = () => {
-      this.handlers.onOpen?.();
-    };
-
     ws.onmessage = (event) => {
+      if (this.ws !== ws) return;
       if (event.data instanceof ArrayBuffer) {
         this.handleBinaryFrame(event.data);
         return;
@@ -60,6 +68,8 @@ export class VoiceSocketClient {
     };
 
     ws.onclose = () => {
+      this.ready = false;
+      this.ws = null;
       this.handlers.onClose?.();
       if (!this.closedManually) {
         this.reconnectTimer = window.setTimeout(() => this.connect(), 1400);
@@ -71,6 +81,10 @@ export class VoiceSocketClient {
     try {
       const msg = JSON.parse(raw) as Record<string, unknown>;
       switch (msg.type) {
+        case "ready":
+          this.ready = true;
+          this.handlers.onOpen?.();
+          break;
         case "state":
           this.handlers.onState(
             msg.status as VoiceStatus,
@@ -78,13 +92,12 @@ export class VoiceSocketClient {
           );
           break;
         case "user_transcript_final":
-          this.handlers.onUserTranscriptFinal(String(msg.turn_id ?? ""), String(msg.text ?? ""));
-          break;
-        case "ai_text_delta":
-          this.handlers.onAiTextDelta(String(msg.turn_id ?? ""), String(msg.delta ?? ""));
+          if (msg.message && typeof msg.turn_id === "string") {
+            this.handlers.onUserTranscriptFinal(msg.turn_id, msg.message as ChatMessage);
+          }
           break;
         case "turn_complete":
-          this.handlers.onTurnComplete(String(msg.turn_id ?? ""), String(msg.full_text ?? ""));
+          if (msg.message) this.handlers.onTurnComplete(msg.message as ChatMessage);
           break;
         case "memory_updated":
           if (Array.isArray(msg.memories)) {
@@ -92,7 +105,10 @@ export class VoiceSocketClient {
           }
           break;
         case "error":
-          this.handlers.onError(String(msg.message ?? "Voice pipeline error"));
+          this.handlers.onError(
+            String(msg.message ?? "Voice pipeline error"),
+            typeof msg.turn_id === "string" ? msg.turn_id : undefined,
+          );
           break;
         default:
           break;
@@ -124,26 +140,32 @@ export class VoiceSocketClient {
     }
   }
 
-  public async sendAudio(blob: Blob): Promise<void> {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    const bytes = await blob.arrayBuffer();
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(bytes);
-    }
+  public isReady(): boolean {
+    return this.ready && this.ws?.readyState === WebSocket.OPEN;
   }
 
-  public sendText(text: string): void {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    this.ws.send(JSON.stringify({ type: "text_input", text }));
+  public sendAudio(turnId: string, wav: Blob): boolean {
+    // The UUID and WAV travel together, even if the connection drops mid-send.
+    return this.send(new Blob(["SONA", turnId, wav]));
   }
 
-  public sendInterrupt(): void {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    this.ws.send(JSON.stringify({ type: "interrupt" }));
+  public sendText(turnId: string, text: string): boolean {
+    return this.send(JSON.stringify({ type: "text_input", turn_id: turnId, text }));
+  }
+
+  public sendInterrupt(turnId: string): void {
+    this.send(JSON.stringify({ type: "interrupt", turn_id: turnId }));
+  }
+
+  private send(data: string | Blob): boolean {
+    if (!this.ws || !this.isReady()) return false;
+    this.ws.send(data);
+    return true;
   }
 
   public close(): void {
     this.closedManually = true;
+    this.ready = false;
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
