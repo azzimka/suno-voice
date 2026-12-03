@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Glass } from "glisse";
 
 interface LiveUserTranscriptProps {
@@ -10,7 +11,8 @@ interface LiveUserTranscriptProps {
 
 /**
  * Clean real-time user speech transcription capsule.
- * Reveals words progressively as you speak with a minimal "YOU:" prefix.
+ * Reveals newly spoken words with a Silk Wipe Sweep (left-to-right clip reveal)
+ * while keeping already-shown words rock-solid with zero re-blinking.
  */
 export function LiveUserTranscript({
   visible,
@@ -19,38 +21,77 @@ export function LiveUserTranscript({
   previousText,
   phase,
 }: LiveUserTranscriptProps) {
-  if (!visible) return null;
+  const turnGenRef = useRef(0);
+  const prevPhaseRef = useRef<LiveUserTranscriptProps["phase"]>(phase);
+  const prevHistoryRef = useRef(previousText);
+  const prevWordCountRef = useRef(0);
 
-  const isPlaceholder = Boolean(phase && !interimText);
-  const activeText = phase
-    ? interimText || (phase === "listening" ? "Listening…" : "Transcribing…")
-    : finalText;
-  if (!activeText && !previousText) return null;
-  const words = isPlaceholder ? [] : activeText.trim().split(/\s+/).filter(Boolean);
+  // Detect a new spoken turn cleanly so words reset only between turns, never mid-sentence.
+  if (
+    (phase === "listening" && prevPhaseRef.current !== "listening") ||
+    previousText !== prevHistoryRef.current
+  ) {
+    turnGenRef.current += 1;
+    prevWordCountRef.current = 0;
+  }
+  prevPhaseRef.current = phase;
+  prevHistoryRef.current = previousText;
+
+  const isWaitingForWords = Boolean(phase && !interimText.trim());
+  const activeText = phase ? interimText.trim() : finalText.trim();
+  const words = activeText ? activeText.split(/\s+/).filter(Boolean) : [];
+
+  // Snapshot how many words were already rendered before this update so ONLY newly arrived
+  // words receive a gentle left-to-right stagger delay.
+  const baseSeenCount = prevWordCountRef.current;
+
+  useEffect(() => {
+    prevWordCountRef.current = words.length;
+  }, [words.length]);
+
+  if (!visible) return null;
+  if (!activeText && !previousText && !isWaitingForWords) return null;
+
+  const turnGen = turnGenRef.current;
 
   return (
-    <Glass
-      variant="regular"
-      className="sona-user-transcript"
-    >
+    <Glass variant="regular" className="sona-user-transcript">
       <span className="sona-user-transcript-label">YOU:</span>
       <div className="sona-user-transcript-lines">
-        {previousText && (
-          <p key={previousText} className="sona-user-transcript-previous">{previousText}</p>
-        )}
+        {previousText ? (
+          <p key={previousText} className="sona-user-transcript-previous">
+            {previousText}
+          </p>
+        ) : null}
         <div role="status" aria-label="Your live transcription" aria-live="polite">
-          {activeText && (
+          {isWaitingForWords ? (
+            <div
+              className="sona-user-listening-dots"
+              aria-label={phase === "listening" ? "Listening" : "Processing speech"}
+            >
+              <span />
+              <span />
+              <span />
+            </div>
+          ) : activeText ? (
             <p className="sona-user-transcript-text" data-interim={Boolean(phase)}>
-              {isPlaceholder
-                ? activeText
-                : words.map((word, idx) => (
-                    <span key={`${idx}-${word}`} className="sona-word-reveal">
-                      {idx > 0 ? " " : ""}
+              {words.map((word, idx) => {
+                const staggerIndex = Math.max(0, idx - baseSeenCount);
+                const delayMs = Math.min(260, staggerIndex * 48);
+                return (
+                  <span key={`${turnGen}-${idx}`}>
+                    {idx > 0 ? " " : ""}
+                    <span
+                      className="sona-user-word-wipe"
+                      style={delayMs > 0 ? { animationDelay: `${delayMs}ms` } : undefined}
+                    >
                       {word}
                     </span>
-                  ))}
+                  </span>
+                );
+              })}
             </p>
-          )}
+          ) : null}
         </div>
       </div>
     </Glass>

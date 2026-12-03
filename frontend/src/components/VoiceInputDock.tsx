@@ -142,7 +142,7 @@ export function VoiceInputDock({
     setDraft("");
   };
 
-  const canInterrupt = status !== "idle";
+  const canInterrupt = !micMuted || status !== "idle";
 
   return (
     <div className="sona-dock-wrap">
@@ -225,7 +225,7 @@ export function VoiceInputDock({
             disabled={!canInterrupt}
             size="lg"
             icon={<StopSquareIcon />}
-            aria-label="Stop AI response (Esc)"
+            aria-label="Stop conversation (Esc)"
             data-sona-tooltip="Stop (Esc)"
             onClick={onInterrupt}
           />

@@ -227,6 +227,12 @@ export default function App() {
         setStatus("listening");
         return id;
       },
+      onSpeechCancel: (id) => {
+        if (voiceInputRef.current?.id !== id) return;
+        activeTurnRef.current = null;
+        clearVoiceInput();
+        setStatus("idle");
+      },
       onInterimAudio: (id, encode) => {
         if (!showUserTranscriptRef.current || interimAbortRef.current) return;
         if (voiceInputRef.current?.id !== id || voiceInputRef.current.phase !== "listening") return;
@@ -432,10 +438,19 @@ export default function App() {
     if (interrupted) socketRef.current?.sendInterrupt(interrupted);
     activeTurnRef.current = null;
     captureRef.current?.cancelCurrentRecording();
+    if (!micMuted) {
+      void captureRef.current?.setMuted(true);
+      setMicMuted(true);
+      try {
+        void playerRef.current?.playMicrophoneCue(true);
+      } catch {
+        // Audio feedback is optional
+      }
+    }
     clearVoiceInput();
     resetAiPlayback();
     setStatus("idle");
-  }, [clearVoiceInput, resetAiPlayback]);
+  }, [clearVoiceInput, micMuted, resetAiPlayback]);
 
   const handleSendText = useCallback((text: string) => {
     const id = createTurnId();

@@ -128,3 +128,39 @@ def test_llm_gets_current_input_source_after_switching_between_voice_and_text(tm
         assert ('The user spoke this turn through the microphone.' in system) == (source == "voice")
         assert ('This turn came through text input.' in system) == (source == "text")
         assert messages[-1] == {"role": "user", "content": question}
+
+
+def test_stt_filters_quiet_distant_audio_and_whisper_hallucinations():
+    from app.services.stt import extract_clean_transcript, has_audible_samples
+
+    # Faint distant room noise below near-field PCM floor is rejected before Whisper
+    assert has_audible_samples(wav_with_level(120)) is False
+    assert has_audible_samples(wav_with_level(1200)) is True
+
+    # High no_speech_prob hallucination (e.g. rustling / silence) is dropped
+    hallucinated = SimpleNamespace(
+        text="Thank you.",
+        segments=[{"text": "Thank you.", "no_speech_prob": 0.84, "avg_logprob": -0.6, "compression_ratio": 1.0}],
+    )
+    assert extract_clean_transcript(hallucinated) == ""
+
+    # Distant muffled voice with very low avg_logprob is dropped
+    muffled = SimpleNamespace(
+        text="something unclear",
+        segments=[{"text": "something unclear", "no_speech_prob": 0.2, "avg_logprob": -1.35, "compression_ratio": 1.1}],
+    )
+    assert extract_clean_transcript(muffled) == ""
+
+    # Pure YouTube/subtitle artifact is dropped
+    subtitle_artifact = SimpleNamespace(
+        text="Thanks for watching! Subtitles by Amara.org",
+        segments=[{"text": "Thanks for watching! Subtitles by Amara.org", "no_speech_prob": 0.05, "avg_logprob": -0.2, "compression_ratio": 1.0}],
+    )
+    assert extract_clean_transcript(subtitle_artifact) == ""
+
+    # Clear near-field spoken turn is preserved intact
+    clear_speech = SimpleNamespace(
+        text="Wait, why do you think that?",
+        segments=[{"text": "Wait, why do you think that?", "no_speech_prob": 0.03, "avg_logprob": -0.18, "compression_ratio": 1.15}],
+    )
+    assert extract_clean_transcript(clear_speech) == "Wait, why do you think that?"

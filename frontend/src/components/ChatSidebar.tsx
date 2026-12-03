@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   ScrollArea,
@@ -50,6 +50,22 @@ export const ChatSidebar = memo(function ChatSidebar({
   onSignOut,
 }: ChatSidebarProps) {
   const [query, setQuery] = useState("");
+  const showSearch = chats.length > 2;
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const [headerHeight, setHeaderHeight] = useState(() => (showSearch ? 148 : 110));
+
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) setHeaderHeight(h + 2);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [showSearch]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -70,7 +86,7 @@ export const ChatSidebar = memo(function ChatSidebar({
         if (val) onSelectChat(val);
       }}
     >
-      <SidebarHeader>
+      <SidebarHeader ref={headerRef}>
         <div className="sona-sidebar-header-row">
           <div className="sona-brand">
             <img src="/sona-logo.png" alt="Sona" className="sona-brand-logo" />
@@ -92,19 +108,20 @@ export const ChatSidebar = memo(function ChatSidebar({
           >
             New Persona
           </Button>
-          {chats.length > 2 ? (
+          {showSearch ? (
             <SearchField
               aria-label="Filter chats"
               placeholder="Search personas"
               size="sm"
               value={query}
               onValueChange={setQuery}
+              className="sona-sidebar-search"
             />
           ) : null}
         </div>
       </SidebarHeader>
 
-      <ScrollArea bar={118} foot={user ? 56 : undefined}>
+      <ScrollArea bar={headerHeight} foot={user ? 58 : undefined}>
         <SidebarContent>
           <SidebarGroup>
             <SidebarGroupLabel>Voice Chats</SidebarGroupLabel>
