@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from ..auth import verify_ws_user_id
 from ..config import settings
 from ..database import db
 from ..services.chunker import SpeechChunker
@@ -43,7 +44,12 @@ def pack_audio_frame(meta: dict[str, Any], wav_bytes: bytes) -> bytes:
 
 @router.websocket("/ws/chat/{chat_id}")
 async def voice_chat_ws(websocket: WebSocket, chat_id: str):
-    chat = await db.get_chat(chat_id)
+    user_id = await verify_ws_user_id(websocket)
+    if not user_id:
+        await websocket.close(code=4401, reason="Unauthorized")
+        return
+
+    chat = await db.get_chat(chat_id, user_id=user_id)
     if not chat:
         await websocket.close(code=4404, reason="Chat not found")
         return
@@ -80,7 +86,7 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
     ) -> None:
         try:
             # Always fetch freshest chat settings (role/voice/model may have been edited mid-session)
-            current_chat = await db.get_chat(chat_id)
+            current_chat = await db.get_chat(chat_id, user_id=user_id)
             if not current_chat:
                 await safe_send_json(
                     {"type": "error", "turn_id": turn_id, "message": "Chat no longer exists."}

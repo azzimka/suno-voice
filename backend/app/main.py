@@ -41,6 +41,8 @@ async def health():
     return {
         "status": "ok",
         "groq_configured": bool(settings.GROQ_API_KEY),
+        "auth_enabled": settings.AUTH_ENABLED,
+        "db_backend": settings.DB_BACKEND,
     }
 
 

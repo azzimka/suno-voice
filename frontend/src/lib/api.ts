@@ -1,10 +1,24 @@
 import type { AppMeta, ChatMemory, ChatMessage, ChatPayload, ChatSession } from "../types/voice";
 import { apiUrl } from "./endpoints";
+import { getAuthToken } from "./firebase";
+
+async function authHeaders(extra?: HeadersInit): Promise<Headers> {
+  const headers = new Headers(extra);
+  const token = await getAuthToken();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  return headers;
+}
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const headers = await authHeaders(init?.headers);
+  if (!headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
   const res = await fetch(apiUrl(url), {
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     ...init,
+    headers,
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => res.statusText);
@@ -74,9 +88,10 @@ export const api = {
     request<{ cleared: boolean }>(`/api/chats/${chatId}/memories`, { method: "DELETE" }),
 
   previewVoice: async (voice: string): Promise<ArrayBuffer> => {
+    const headers = await authHeaders({ "Content-Type": "application/json" });
     const res = await fetch(apiUrl("/api/voices/preview"), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ voice }),
     });
     if (!res.ok) {
@@ -88,8 +103,10 @@ export const api = {
   transcribeLive: async (blob: Blob, signal?: AbortSignal): Promise<string> => {
     const form = new FormData();
     form.append("file", blob, "live.wav");
+    const headers = await authHeaders();
     const res = await fetch(apiUrl("/api/transcribe-live"), {
       method: "POST",
+      headers,
       body: form,
       signal,
     });

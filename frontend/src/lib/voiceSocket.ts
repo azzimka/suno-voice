@@ -1,5 +1,6 @@
 import type { ChatMemory, ChatMessage, VoiceStatus } from "../types/voice";
 import { wsUrl } from "./endpoints";
+import { getAuthToken } from "./firebase";
 
 export function createTurnId(): string {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -39,16 +40,27 @@ export class VoiceSocketClient {
   constructor(chatId: string, handlers: VoiceSocketHandlers) {
     this.chatId = chatId;
     this.handlers = handlers;
-    this.connect();
+    void this.connect();
   }
 
-  private buildUrl(): string {
-    return wsUrl(`/ws/chat/${this.chatId}`);
+  private buildUrl(token: string | null): string {
+    const base = wsUrl(`/ws/chat/${this.chatId}`);
+    if (!token) return base;
+    const sep = base.includes("?") ? "&" : "?";
+    return `${base}${sep}token=${encodeURIComponent(token)}`;
   }
 
-  private connect(): void {
+  private async connect(): Promise<void> {
     if (this.closedManually) return;
-    const ws = new WebSocket(this.buildUrl());
+    let token: string | null = null;
+    try {
+      token = await getAuthToken();
+    } catch {
+      token = null;
+    }
+    if (this.closedManually) return;
+
+    const ws = new WebSocket(this.buildUrl(token));
     ws.binaryType = "arraybuffer";
     this.ws = ws;
 
@@ -67,12 +79,16 @@ export class VoiceSocketClient {
       // Handled gracefully on close/reconnect
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       this.ready = false;
       this.ws = null;
       this.handlers.onClose?.();
+      if (event.code === 4401) {
+        this.handlers.onError("Session expired. Please sign in again.");
+        return;
+      }
       if (!this.closedManually) {
-        this.reconnectTimer = window.setTimeout(() => this.connect(), 1400);
+        this.reconnectTimer = window.setTimeout(() => void this.connect(), 1400);
       }
     };
   }

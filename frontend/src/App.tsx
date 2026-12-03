@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Dialog, SidebarInset, SidebarProvider } from "glisse";
 import { AmbientBackdrop } from "./components/AmbientBackdrop";
+import { AuthScreen } from "./components/AuthScreen";
 import { ChatSidebar } from "./components/ChatSidebar";
 import { GlassTooltipLayer } from "./components/GlassTooltipLayer";
 import { MemorySheet } from "./components/MemorySheet";
@@ -10,6 +11,13 @@ import { VoiceStage } from "./components/VoiceStage";
 import { api } from "./lib/api";
 import { VoiceAudioCapture } from "./lib/audioCapture";
 import { GaplessAudioPlayer } from "./lib/audioPlayer";
+import {
+  isFirebaseAuthConfigured,
+  signInWithGoogle,
+  signOutUser,
+  subscribeAuthState,
+  type AuthUser,
+} from "./lib/firebase";
 import { createTurnId, VoiceSocketClient } from "./lib/voiceSocket";
 import type {
   AppMeta,
@@ -37,6 +45,8 @@ const DEFAULT_META: AppMeta = {
 };
 
 export default function App() {
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(isFirebaseAuthConfigured);
   const [meta, setMeta] = useState<AppMeta>(DEFAULT_META);
   const [chats, setChats] = useState<ChatSession[]>([]);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
@@ -101,8 +111,28 @@ export default function App() {
     document.title = activeChat ? `${activeChat.role_name} | Sona` : "Sona — Live Voice AI";
   }, [activeChat]);
 
-  // Bootstrap metadata and chat list
+  // Subscribe to Firebase Google Sign-In state when configured
   useEffect(() => {
+    if (!isFirebaseAuthConfigured) {
+      setAuthLoading(false);
+      return;
+    }
+    return subscribeAuthState((user) => {
+      setAuthUser(user);
+      setAuthLoading(false);
+    });
+  }, []);
+
+  // Bootstrap metadata and chat list (scoped to signed-in user when auth is enabled)
+  useEffect(() => {
+    if (isFirebaseAuthConfigured && (authLoading || !authUser)) {
+      setChats([]);
+      setActiveChatId(null);
+      setMessages([]);
+      setMemories([]);
+      return;
+    }
+
     let mounted = true;
     void (async () => {
       try {
@@ -110,9 +140,7 @@ export default function App() {
         if (!mounted) return;
         setMeta(m);
         setChats(list);
-        if (list.length > 0) {
-          setActiveChatId(list[0].id);
-        }
+        setActiveChatId(list.length > 0 ? list[0].id : null);
       } catch (err) {
         if (mounted) {
           setErrorBanner(err instanceof Error ? err.message : "Failed to connect to Sona backend.");
@@ -122,7 +150,7 @@ export default function App() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [authLoading, authUser]);
 
   const abortInterim = useCallback(() => {
     interimAbortRef.current?.abort();
@@ -629,8 +657,33 @@ export default function App() {
     setUserFinalText("");
   }, [activeChatId]);
 
+  const handleSignOut = useCallback(() => {
+    socketRef.current?.close();
+    socketRef.current = null;
+    captureRef.current?.cancelCurrentRecording();
+    resetAiPlayback();
+    clearVoiceInput();
+    setMicMuted(true);
+    setChats([]);
+    setActiveChatId(null);
+    setMessages([]);
+    setMemories([]);
+    void signOutUser();
+  }, [clearVoiceInput, resetAiPlayback]);
+
   const anyOverlayOpen =
     roleModalOpen || memoryOpen || transcriptOpen || Boolean(chatToDelete);
+
+  if (isFirebaseAuthConfigured && (authLoading || !authUser)) {
+    return (
+      <div className="sona-shell">
+        <AmbientBackdrop />
+        <div className="sona-layout">
+          <AuthScreen loading={authLoading} onSignInGoogle={signInWithGoogle} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="sona-shell">
@@ -641,9 +694,11 @@ export default function App() {
           <ChatSidebar
             chats={chats}
             activeChatId={activeChatId}
+            user={authUser}
             onSelectChat={handleSelectChat}
             onNewChat={handleNewChat}
             onRequestDeleteChat={handleRequestDeleteChat}
+            onSignOut={authUser ? handleSignOut : undefined}
           />
 
           <SidebarInset style={{ height: "100%", overflow: "hidden" }}>

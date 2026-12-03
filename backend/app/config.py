@@ -21,9 +21,19 @@ class Settings:
     TTS_MAX_CHARS: int = int(os.getenv("SONA_TTS_MAX_CHARS", "180"))
     TTS_CONCURRENCY: int = int(os.getenv("SONA_TTS_CONCURRENCY", "2"))
     HISTORY_WINDOW: int = int(os.getenv("SONA_HISTORY_WINDOW", "24"))
+    FIREBASE_SERVICE_ACCOUNT_JSON: str = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+    AUTH_ENABLED: bool = (
+        os.getenv("SONA_AUTH_ENABLED", "").strip().lower() in {"1", "true", "yes"}
+        if os.getenv("SONA_AUTH_ENABLED")
+        else bool(os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip())
+    )
     DB_BACKEND: str = (
         os.getenv("SONA_DB_BACKEND")
-        or ("firestore" if os.getenv("K_SERVICE") else "sqlite")
+        or (
+            "firestore"
+            if (os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip() or os.getenv("K_SERVICE"))
+            else "sqlite"
+        )
     ).strip().lower()
     FIRESTORE_DATABASE: str = os.getenv("SONA_FIRESTORE_DATABASE", "(default)")
     DB_PATH: Path = Path(

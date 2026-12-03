@@ -33,6 +33,7 @@ class Database:
                 """
                 CREATE TABLE IF NOT EXISTS chats (
                     id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL DEFAULT 'local',
                     role_name TEXT NOT NULL,
                     role_qualities TEXT NOT NULL,
                     role_tone TEXT NOT NULL DEFAULT '',
@@ -70,13 +71,22 @@ class Database:
                     ON chat_memories(chat_id, updated_at);
                 """
             )
+            cur = await conn.execute("PRAGMA table_info(chats)")
+            cols = {row["name"] for row in await cur.fetchall()}
+            if "user_id" not in cols:
+                await conn.execute(
+                    "ALTER TABLE chats ADD COLUMN user_id TEXT NOT NULL DEFAULT 'local'"
+                )
+            await conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_chats_user_updated ON chats(user_id, updated_at DESC)"
+            )
             await conn.commit()
         finally:
             await conn.close()
 
     # ---------- Chats ----------
 
-    async def list_chats(self) -> list[dict[str, Any]]:
+    async def list_chats(self, user_id: str = "local") -> list[dict[str, Any]]:
         conn = await self.connect()
         try:
             cur = await conn.execute(
@@ -85,33 +95,47 @@ class Database:
                     (SELECT COUNT(*) FROM messages m WHERE m.chat_id = c.id) AS message_count,
                     (SELECT COUNT(*) FROM chat_memories cm WHERE cm.chat_id = c.id) AS memory_count
                 FROM chats c
+                WHERE c.user_id = ?
                 ORDER BY c.updated_at DESC
-                """
+                """,
+                (user_id,),
             )
             rows = await cur.fetchall()
             return [dict(r) for r in rows]
         finally:
             await conn.close()
 
-    async def get_chat(self, chat_id: str) -> dict[str, Any] | None:
+    async def get_chat(self, chat_id: str, user_id: str | None = None) -> dict[str, Any] | None:
         conn = await self.connect()
         try:
-            cur = await conn.execute(
-                """
-                SELECT c.*,
-                    (SELECT COUNT(*) FROM messages m WHERE m.chat_id = c.id) AS message_count,
-                    (SELECT COUNT(*) FROM chat_memories cm WHERE cm.chat_id = c.id) AS memory_count
-                FROM chats c
-                WHERE c.id = ?
-                """,
-                (chat_id,),
-            )
+            if user_id is not None:
+                cur = await conn.execute(
+                    """
+                    SELECT c.*,
+                        (SELECT COUNT(*) FROM messages m WHERE m.chat_id = c.id) AS message_count,
+                        (SELECT COUNT(*) FROM chat_memories cm WHERE cm.chat_id = c.id) AS memory_count
+                    FROM chats c
+                    WHERE c.id = ? AND c.user_id = ?
+                    """,
+                    (chat_id, user_id),
+                )
+            else:
+                cur = await conn.execute(
+                    """
+                    SELECT c.*,
+                        (SELECT COUNT(*) FROM messages m WHERE m.chat_id = c.id) AS message_count,
+                        (SELECT COUNT(*) FROM chat_memories cm WHERE cm.chat_id = c.id) AS memory_count
+                    FROM chats c
+                    WHERE c.id = ?
+                    """,
+                    (chat_id,),
+                )
             row = await cur.fetchone()
             return dict(row) if row else None
         finally:
             await conn.close()
 
-    async def create_chat(self, data: dict[str, Any]) -> dict[str, Any]:
+    async def create_chat(self, data: dict[str, Any], user_id: str = "local") -> dict[str, Any]:
         chat_id = uuid.uuid4().hex[:12]
         now = _utc_now()
         conn = await self.connect()
@@ -119,12 +143,13 @@ class Database:
             await conn.execute(
                 """
                 INSERT INTO chats (
-                    id, role_name, role_qualities, role_tone, extra_rules,
+                    id, user_id, role_name, role_qualities, role_tone, extra_rules,
                     voice, model, icon_key, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     chat_id,
+                    user_id,
                     data["role_name"].strip(),
                     data["role_qualities"].strip(),
                     data.get("role_tone", "").strip(),
@@ -139,11 +164,13 @@ class Database:
             await conn.commit()
         finally:
             await conn.close()
-        created = await self.get_chat(chat_id)
+        created = await self.get_chat(chat_id, user_id=user_id)
         assert created is not None
         return created
 
-    async def update_chat(self, chat_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
+    async def update_chat(
+        self, chat_id: str, patch: dict[str, Any], user_id: str | None = None
+    ) -> dict[str, Any] | None:
         allowed = {
             "role_name",
             "role_qualities",
@@ -159,26 +186,37 @@ class Database:
             if k in allowed and v is not None
         }
         if not updates:
-            return await self.get_chat(chat_id)
+            return await self.get_chat(chat_id, user_id=user_id)
 
         updates["updated_at"] = _utc_now()
         cols = ", ".join(f"{k} = ?" for k in updates)
-        values = list(updates.values()) + [chat_id]
 
         conn = await self.connect()
         try:
-            cur = await conn.execute(f"UPDATE chats SET {cols} WHERE id = ?", values)
+            if user_id is not None:
+                values = list(updates.values()) + [chat_id, user_id]
+                cur = await conn.execute(
+                    f"UPDATE chats SET {cols} WHERE id = ? AND user_id = ?", values
+                )
+            else:
+                values = list(updates.values()) + [chat_id]
+                cur = await conn.execute(f"UPDATE chats SET {cols} WHERE id = ?", values)
             await conn.commit()
             if cur.rowcount == 0:
                 return None
         finally:
             await conn.close()
-        return await self.get_chat(chat_id)
+        return await self.get_chat(chat_id, user_id=user_id)
 
-    async def delete_chat(self, chat_id: str) -> bool:
+    async def delete_chat(self, chat_id: str, user_id: str | None = None) -> bool:
         conn = await self.connect()
         try:
-            cur = await conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
+            if user_id is not None:
+                cur = await conn.execute(
+                    "DELETE FROM chats WHERE id = ? AND user_id = ?", (chat_id, user_id)
+                )
+            else:
+                cur = await conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
             await conn.commit()
             return cur.rowcount > 0
         finally:
@@ -314,7 +352,11 @@ class Database:
         }
 
     async def update_memory(
-        self, memory_id: str, category: str | None = None, fact: str | None = None
+        self,
+        memory_id: str,
+        category: str | None = None,
+        fact: str | None = None,
+        user_id: str | None = None,
     ) -> dict[str, Any] | None:
         updates: dict[str, Any] = {}
         if category is not None:
@@ -325,12 +367,23 @@ class Database:
             return None
         updates["updated_at"] = _utc_now()
         cols = ", ".join(f"{k} = ?" for k in updates)
-        values = list(updates.values()) + [memory_id]
         conn = await self.connect()
         try:
-            cur = await conn.execute(
-                f"UPDATE chat_memories SET {cols} WHERE id = ?", values
-            )
+            if user_id is not None:
+                values = list(updates.values()) + [memory_id, user_id]
+                cur = await conn.execute(
+                    f"""
+                    UPDATE chat_memories
+                    SET {cols}
+                    WHERE id = ? AND chat_id IN (SELECT id FROM chats WHERE user_id = ?)
+                    """,
+                    values,
+                )
+            else:
+                values = list(updates.values()) + [memory_id]
+                cur = await conn.execute(
+                    f"UPDATE chat_memories SET {cols} WHERE id = ?", values
+                )
             await conn.commit()
             if cur.rowcount == 0:
                 return None
@@ -343,10 +396,19 @@ class Database:
         finally:
             await conn.close()
 
-    async def delete_memory(self, memory_id: str) -> bool:
+    async def delete_memory(self, memory_id: str, user_id: str | None = None) -> bool:
         conn = await self.connect()
         try:
-            cur = await conn.execute("DELETE FROM chat_memories WHERE id = ?", (memory_id,))
+            if user_id is not None:
+                cur = await conn.execute(
+                    """
+                    DELETE FROM chat_memories
+                    WHERE id = ? AND chat_id IN (SELECT id FROM chats WHERE user_id = ?)
+                    """,
+                    (memory_id, user_id),
+                )
+            else:
+                cur = await conn.execute("DELETE FROM chat_memories WHERE id = ?", (memory_id,))
             await conn.commit()
             return cur.rowcount > 0
         finally:

@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@paper-design/shaders-react": "^0.0.84",
+    "firebase": "^13.4.0",
     "glisse": "^1.0.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

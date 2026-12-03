@@ -5,6 +5,7 @@ import {
   SearchField,
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -15,23 +16,38 @@ import {
   SidebarMenuItem,
   SidebarTrigger,
 } from "glisse";
+import type { AuthUser } from "../lib/firebase";
 import type { ChatSession } from "../types/voice";
 import { PlusIcon, RoleGlyph, TrashIcon } from "./icons/CustomGlyphs";
 
 interface ChatSidebarProps {
   chats: ChatSession[];
   activeChatId: string | null;
+  user?: AuthUser | null;
   onSelectChat: (chatId: string) => void;
   onNewChat: () => void;
   onRequestDeleteChat: (chat: ChatSession) => void;
+  onSignOut?: () => void;
+}
+
+function SignOutIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <polyline points="16 17 21 12 16 7" />
+      <line x1="21" y1="12" x2="9" y2="12" />
+    </svg>
+  );
 }
 
 export const ChatSidebar = memo(function ChatSidebar({
   chats,
   activeChatId,
+  user,
   onSelectChat,
   onNewChat,
   onRequestDeleteChat,
+  onSignOut,
 }: ChatSidebarProps) {
   const [query, setQuery] = useState("");
 
@@ -88,7 +104,7 @@ export const ChatSidebar = memo(function ChatSidebar({
         </div>
       </SidebarHeader>
 
-      <ScrollArea bar={118}>
+      <ScrollArea bar={118} foot={user ? 56 : undefined}>
         <SidebarContent>
           <SidebarGroup>
             <SidebarGroupLabel>Voice Chats</SidebarGroupLabel>
@@ -131,6 +147,38 @@ export const ChatSidebar = memo(function ChatSidebar({
           </SidebarGroup>
         </SidebarContent>
       </ScrollArea>
+
+      {user ? (
+        <SidebarFooter>
+          <div className="sona-user-footer">
+            {user.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt={user.displayName ?? "User"}
+                className="sona-user-avatar"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <div className="sona-user-avatar sona-user-avatar-fallback" aria-hidden="true">
+                {(user.displayName || user.email || "U").charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="sona-user-meta">
+              <span className="sona-user-name">{user.displayName || "Account"}</span>
+              {user.email ? <span className="sona-user-email">{user.email}</span> : null}
+            </div>
+            {onSignOut ? (
+              <Button
+                size="sm"
+                icon={<SignOutIcon />}
+                aria-label="Sign out"
+                data-sona-tooltip="Sign out"
+                onClick={onSignOut}
+              />
+            ) : null}
+          </div>
+        </SidebarFooter>
+      ) : null}
     </Sidebar>
   );
 });

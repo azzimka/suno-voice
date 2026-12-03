@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+from .auth import get_firebase_app
 from .config import settings
 
 
@@ -20,9 +21,15 @@ class FirestoreDatabase:
 
     def _get_client(self) -> Any:
         if self._client is None:
-            from google.cloud import firestore
+            if settings.FIREBASE_SERVICE_ACCOUNT_JSON:
+                from firebase_admin import firestore_async
 
-            self._client = firestore.AsyncClient(database=self.database_id)
+                app = get_firebase_app()
+                self._client = firestore_async.client(app=app, database_id=self.database_id)
+            else:
+                from google.cloud import firestore
+
+                self._client = firestore.AsyncClient(database=self.database_id)
         return self._client
 
     async def init(self) -> None:
@@ -46,23 +53,36 @@ class FirestoreDatabase:
 
     # ---------- Chats ----------
 
-    async def list_chats(self) -> list[dict[str, Any]]:
+    async def list_chats(self, user_id: str = "local") -> list[dict[str, Any]]:
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
         client = self._get_client()
-        chats = [doc.to_dict() async for doc in client.collection("chats").stream()]
+        chats = [
+            doc.to_dict()
+            async for doc in client.collection("chats")
+            .where(filter=FieldFilter("user_id", "==", user_id))
+            .stream()
+        ]
         chats.sort(key=lambda c: c.get("updated_at", ""), reverse=True)
         return chats
 
-    async def get_chat(self, chat_id: str) -> dict[str, Any] | None:
+    async def get_chat(self, chat_id: str, user_id: str | None = None) -> dict[str, Any] | None:
         client = self._get_client()
         snap = await client.collection("chats").document(chat_id).get()
-        return snap.to_dict() if snap.exists else None
+        if not snap.exists:
+            return None
+        doc = snap.to_dict()
+        if user_id is not None and doc.get("user_id", "local") != user_id:
+            return None
+        return doc
 
-    async def create_chat(self, data: dict[str, Any]) -> dict[str, Any]:
+    async def create_chat(self, data: dict[str, Any], user_id: str = "local") -> dict[str, Any]:
         client = self._get_client()
         chat_id = uuid.uuid4().hex[:12]
         now = _utc_now()
         doc = {
             "id": chat_id,
+            "user_id": user_id,
             "role_name": data["role_name"].strip(),
             "role_qualities": data["role_qualities"].strip(),
             "role_tone": data.get("role_tone", "").strip(),
@@ -78,7 +98,9 @@ class FirestoreDatabase:
         await client.collection("chats").document(chat_id).set(doc)
         return doc
 
-    async def update_chat(self, chat_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
+    async def update_chat(
+        self, chat_id: str, patch: dict[str, Any], user_id: str | None = None
+    ) -> dict[str, Any] | None:
         allowed = {
             "role_name",
             "role_qualities",
@@ -93,30 +115,28 @@ class FirestoreDatabase:
             for k, v in patch.items()
             if k in allowed and v is not None
         }
+        existing = await self.get_chat(chat_id, user_id=user_id)
+        if not existing:
+            return None
         if not updates:
-            return await self.get_chat(chat_id)
+            return existing
 
         client = self._get_client()
         ref = client.collection("chats").document(chat_id)
-        snap = await ref.get()
-        if not snap.exists:
-            return None
-
         updates["updated_at"] = _utc_now()
         await ref.update(updates)
         updated = await ref.get()
         return updated.to_dict() if updated.exists else None
 
-    async def delete_chat(self, chat_id: str) -> bool:
-        client = self._get_client()
-        ref = client.collection("chats").document(chat_id)
-        snap = await ref.get()
-        if not snap.exists:
+    async def delete_chat(self, chat_id: str, user_id: str | None = None) -> bool:
+        existing = await self.get_chat(chat_id, user_id=user_id)
+        if not existing:
             return False
 
+        client = self._get_client()
         await self._delete_by_chat_id("messages", chat_id)
         await self._delete_by_chat_id("memories", chat_id)
-        await ref.delete()
+        await client.collection("chats").document(chat_id).delete()
         return True
 
     async def touch_chat(self, chat_id: str) -> None:
@@ -215,7 +235,11 @@ class FirestoreDatabase:
         return doc
 
     async def update_memory(
-        self, memory_id: str, category: str | None = None, fact: str | None = None
+        self,
+        memory_id: str,
+        category: str | None = None,
+        fact: str | None = None,
+        user_id: str | None = None,
     ) -> dict[str, Any] | None:
         updates: dict[str, Any] = {}
         if category is not None:
@@ -230,13 +254,18 @@ class FirestoreDatabase:
         snap = await ref.get()
         if not snap.exists:
             return None
+        data = snap.to_dict() or {}
+        if user_id is not None:
+            chat = await self.get_chat(str(data.get("chat_id", "")), user_id=user_id)
+            if not chat:
+                return None
 
         updates["updated_at"] = _utc_now()
         await ref.update(updates)
         updated = await ref.get()
         return updated.to_dict() if updated.exists else None
 
-    async def delete_memory(self, memory_id: str) -> bool:
+    async def delete_memory(self, memory_id: str, user_id: str | None = None) -> bool:
         from google.cloud import firestore
 
         client = self._get_client()
@@ -247,6 +276,11 @@ class FirestoreDatabase:
 
         data = snap.to_dict() or {}
         chat_id = data.get("chat_id")
+        if user_id is not None:
+            chat = await self.get_chat(str(chat_id or ""), user_id=user_id)
+            if not chat:
+                return False
+
         await ref.delete()
         if chat_id:
             chat_ref = client.collection("chats").document(chat_id)
