@@ -237,7 +237,16 @@ export class VoiceAudioCapture {
       for (const track of stream?.getTracks() ?? []) track.stop();
       if (ctx) void ctx.close();
       if (!this.disposed) {
-        this.callbacks.onError(error instanceof Error ? error.message : "Could not open microphone.");
+        const name = error instanceof DOMException ? error.name : "";
+        let message = "Could not open microphone. Please try again.";
+        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+          message = "Microphone permission is off. Allow it in your browser or device settings.";
+        } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+          message = "No microphone detected. Connect one and try again.";
+        } else if (name === "NotReadableError" || name === "TrackStartError") {
+          message = "Microphone is in use by another app. Close it and try again.";
+        }
+        this.callbacks.onError(message);
       }
       return false;
     }

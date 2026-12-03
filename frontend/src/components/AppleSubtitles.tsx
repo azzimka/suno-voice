@@ -35,8 +35,7 @@ export function AppleSubtitles({
 
   return (
     <Glass
-      variant="clear"
-      data-glisse-refraction="on"
+      variant="regular"
       className="sona-ai-subtitles"
       role="region"
       aria-label="AI Subtitles"

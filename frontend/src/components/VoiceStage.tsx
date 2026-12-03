@@ -298,7 +298,6 @@ export const VoiceStage = memo(function VoiceStage({
             <Glass
               variant="clear"
               interactive
-              data-glisse-refraction="on"
               className="sona-orb-lens"
               data-active={status !== "idle" ? "true" : "false"}
               role="button"

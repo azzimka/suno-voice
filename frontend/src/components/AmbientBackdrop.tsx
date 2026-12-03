@@ -19,7 +19,6 @@ function detectWebGL2(): boolean {
 function StaticMeshFallback() {
   return (
     <div
-      data-glisse-backdrop=""
       className="sona-backdrop sona-backdrop-fallback"
       aria-hidden="true"
     />
@@ -100,7 +99,6 @@ export const AmbientBackdrop = memo(function AmbientBackdrop({
     <ShaderErrorBoundary fallback={<StaticMeshFallback />}>
       <div
         ref={containerRef}
-        data-glisse-backdrop=""
         className="sona-backdrop"
         aria-hidden="true"
       >
