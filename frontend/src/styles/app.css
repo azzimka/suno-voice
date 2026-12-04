@@ -2391,3 +2391,9 @@ kbd,
   padding: 0;
   user-select: none;
 }
+
+.sona-install-btn {
+  width: 100%;
+  justify-content: center;
+  margin-bottom: 6px;
+}

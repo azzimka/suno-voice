@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
+  Dialog,
   ScrollArea,
   SearchField,
   Sidebar,
@@ -17,6 +18,7 @@ import {
   SidebarTrigger,
 } from "glisse";
 import type { AuthUser } from "../lib/firebase";
+import { usePwaInstall } from "../lib/pwa";
 import type { ChatSession } from "../types/voice";
 import { PlusIcon, RoleGlyph, TrashIcon } from "./icons/CustomGlyphs";
 
@@ -28,6 +30,15 @@ interface ChatSidebarProps {
   onNewChat: () => void;
   onRequestDeleteChat: (chat: ChatSession) => void;
   onSignOut?: () => void;
+}
+
+function InstallIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 3.4v8.6M6.6 8.8L10 12.2l3.4-3.4" />
+      <path d="M4 13.4v1.2A1.8 1.8 0 0 0 5.8 16.4h8.4a1.8 1.8 0 0 0 1.8-1.8v-1.2" />
+    </svg>
+  );
 }
 
 function SignOutIcon() {
@@ -50,6 +61,8 @@ export const ChatSidebar = memo(function ChatSidebar({
   onSignOut,
 }: ChatSidebarProps) {
   const [query, setQuery] = useState("");
+  const pwa = usePwaInstall();
+  const [iosHelpOpen, setIosHelpOpen] = useState(false);
   const showSearch = chats.length > 2;
   const headerRef = useRef<HTMLDivElement | null>(null);
   const [headerHeight, setHeaderHeight] = useState(() => (showSearch ? 148 : 110));
@@ -166,6 +179,19 @@ export const ChatSidebar = memo(function ChatSidebar({
       </ScrollArea>
 
       <SidebarFooter>
+        {pwa.canInstall ? (
+          <Button
+            className="sona-install-btn"
+            size="md"
+            icon={<InstallIcon />}
+            onClick={() => {
+              if (pwa.canPrompt) void pwa.promptInstall();
+              else setIosHelpOpen(true);
+            }}
+          >
+            Install Sona
+          </Button>
+        ) : null}
         {user ? (
           <div className="sona-user-footer">
             {user.photoURL ? (
@@ -199,6 +225,14 @@ export const ChatSidebar = memo(function ChatSidebar({
           v{__APP_VERSION__}
         </div>
       </SidebarFooter>
+
+      <Dialog
+        open={iosHelpOpen}
+        onOpenChange={setIosHelpOpen}
+        title="Install Sona"
+        description="Tap the Share button in your browser, then choose “Add to Home Screen”. Sona will open full screen like a native app."
+        actions={<Button variant="filled" onClick={() => setIosHelpOpen(false)}>Got it</Button>}
+      />
     </Sidebar>
   );
 });
