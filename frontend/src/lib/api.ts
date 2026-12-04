@@ -1,4 +1,13 @@
-import type { AppMeta, ChatMemory, ChatMessage, ChatPayload, ChatSession } from "../types/voice";
+import type {
+  AppMeta,
+  ChatMemory,
+  ChatMessage,
+  ChatPayload,
+  ChatSession,
+  NotionBlock,
+  NotionPageSummary,
+  NotionStatus,
+} from "../types/voice";
 import { apiUrl } from "./endpoints";
 import { getAuthToken } from "./firebase";
 
@@ -114,4 +123,32 @@ export const api = {
     const data = (await res.json()) as { text?: string };
     return (data.text ?? "").trim();
   },
+
+  getNotionStatus: () => request<NotionStatus>("/api/notion/status"),
+
+  getNotionAuthUrl: async (): Promise<string> => {
+    const data = await request<{ url: string }>("/api/notion/auth-url", {
+      method: "POST",
+      body: JSON.stringify({ frontend_origin: window.location.origin }),
+    });
+    return data.url;
+  },
+
+  disconnectNotion: () =>
+    request<{ disconnected: boolean }>("/api/notion/disconnect", { method: "DELETE" }),
+
+  listNotionPages: async (query = ""): Promise<NotionPageSummary[]> => {
+    const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+    const data = await request<{ pages: NotionPageSummary[] }>(`/api/notion/pages${qs}`);
+    return data.pages;
+  },
+
+  getChatNotionContent: (chatId: string) =>
+    request<{
+      linked: boolean;
+      page_id: string;
+      page_title: string;
+      page_url: string;
+      blocks: NotionBlock[];
+    }>(`/api/chats/${chatId}/notion/content`),
 };

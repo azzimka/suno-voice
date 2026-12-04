@@ -13,6 +13,7 @@ def build_system_prompt(
     memories: list[dict[str, Any]],
     *,
     input_source: Literal["voice", "text"],
+    notion_context: dict[str, str] | None = None,
 ) -> str:
     sections: list[str] = [
         f"You are {chat['role_name']}. Stay completely in character at all times.",
@@ -34,6 +35,25 @@ def build_system_prompt(
         sections.append(
             "REMEMBERED CONTEXT ABOUT THE USER IN THIS CHAT "
             "(use naturally without robotically repeating it):\n" + mem_lines
+        )
+
+    if notion_context and notion_context.get("page_title"):
+        page_title = notion_context["page_title"]
+        page_text = (notion_context.get("content") or "").strip()
+        notion_section = (
+            f'LINKED NOTION NOTEBOOK: "{page_title}"\n'
+            "- You have live access to this Notion page. A background writer automatically saves or updates structured notes (headings, callouts, bullet points, comparison tables, and code blocks) there whenever the user asks you to write, save, summarize, or update something in their notebook or Notion.\n"
+            "- When the user asks to save or update a note, confirm smoothly and briefly in natural speech (e.g., \"Done, I added that to your notebook.\") without asking for confirmation and without speaking markdown or JSON.\n"
+            "- When the user asks for active recall or a quiz on their notes, use the notes below directly to test their understanding."
+        )
+        if page_text:
+            notion_section += f"\n\nCURRENT NOTES ON THIS PAGE:\n{page_text}"
+        else:
+            notion_section += "\n\nCURRENT NOTES ON THIS PAGE: (empty so far)"
+        sections.append(notion_section)
+    else:
+        sections.append(
+            "NOTION NOTEBOOK: Not linked to this chat yet. If the user asks to save notes to Notion or their notebook, tell them briefly to open the Notebook icon at the top right and link a Notion page first."
         )
 
     sections.append(
@@ -68,6 +88,7 @@ async def stream_llm_reply(
     user_text: str,
     *,
     input_source: Literal["voice", "text"],
+    notion_context: dict[str, str] | None = None,
 ) -> AsyncIterator[str]:
     client = get_groq_client()
     model = chat.get("model") or settings.DEFAULT_LLM_MODEL
@@ -75,7 +96,15 @@ async def stream_llm_reply(
         model = settings.DEFAULT_LLM_MODEL
 
     messages: list[dict[str, str]] = [
-        {"role": "system", "content": build_system_prompt(chat, memories, input_source=input_source)}
+        {
+            "role": "system",
+            "content": build_system_prompt(
+                chat,
+                memories,
+                input_source=input_source,
+                notion_context=notion_context,
+            ),
+        }
     ]
     for msg in history[-settings.HISTORY_WINDOW :]:
         if msg["role"] in ("user", "assistant") and msg.get("content"):

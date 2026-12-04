@@ -30,6 +30,9 @@ export interface ChatSession {
   voice: string;
   model: string;
   icon_key: RoleIconKey;
+  notion_page_id?: string;
+  notion_page_title?: string;
+  notion_page_url?: string;
   created_at: string;
   updated_at: string;
   message_count?: number;
@@ -61,4 +64,43 @@ export interface ChatPayload {
   voice: string;
   model: string;
   icon_key: RoleIconKey;
+  notion_page_id?: string;
+  notion_page_title?: string;
+  notion_page_url?: string;
+}
+
+export interface NotionStatus {
+  configured: boolean;
+  connected: boolean;
+  workspace_name: string;
+  workspace_icon: string;
+  owner_email: string;
+}
+
+export interface NotionPageSummary {
+  id: string;
+  title: string;
+  url: string;
+  icon: string;
+  last_edited_time: string;
+}
+
+export interface NotionBlock {
+  id: string;
+  type: string;
+  text: string;
+  icon?: string;
+  language?: string;
+  checked?: boolean;
+  has_column_header?: boolean;
+  rows?: string[][];
+}
+
+export interface NotionUpdateEvent {
+  action: "append" | "replace_last";
+  heading: string;
+  page_id: string;
+  page_title: string;
+  blocks: NotionBlock[];
+  created_block_ids: string[];
 }

@@ -5,6 +5,7 @@ import { AuthScreen } from "./components/AuthScreen";
 import { ChatSidebar } from "./components/ChatSidebar";
 import { GlassTooltipLayer } from "./components/GlassTooltipLayer";
 import { MemorySheet } from "./components/MemorySheet";
+import { NotionSheet } from "./components/NotionSheet";
 import { RoleSetupModal } from "./components/RoleSetupModal";
 import { TranscriptSheet } from "./components/TranscriptSheet";
 import { VoiceStage } from "./components/VoiceStage";
@@ -25,6 +26,9 @@ import type {
   ChatMessage,
   ChatPayload,
   ChatSession,
+  NotionBlock,
+  NotionPageSummary,
+  NotionStatus,
   VoiceStatus,
 } from "./types/voice";
 
@@ -47,6 +51,7 @@ const DEFAULT_META: AppMeta = {
 export default function App() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(isFirebaseAuthConfigured);
+  const [chatsLoading, setChatsLoading] = useState<boolean>(true);
   const [meta, setMeta] = useState<AppMeta>(DEFAULT_META);
   const [chats, setChats] = useState<ChatSession[]>([]);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
@@ -80,6 +85,12 @@ export default function App() {
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [notionOpen, setNotionOpen] = useState(false);
+  const [notionStatus, setNotionStatus] = useState<NotionStatus | null>(null);
+  const [notionBlocks, setNotionBlocks] = useState<NotionBlock[] | null>(null);
+  const [notionRecentBlockIds, setNotionRecentBlockIds] = useState<string[]>([]);
+  const [notionToast, setNotionToast] = useState<string | null>(null);
+  const notionToastTimerRef = useRef<number | null>(null);
   const [chatToDelete, setChatToDelete] = useState<ChatSession | null>(null);
 
   // Imperative audio / WS engines (kept in refs to prevent re-renders)
@@ -110,6 +121,20 @@ export default function App() {
     document.documentElement.setAttribute("data-glisse-refraction", "off");
   }, []);
 
+  // Handle mobile OAuth redirect return (?notion=connected)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const flag = params.get("notion");
+    if (!flag) return;
+    params.delete("notion");
+    const nextSearch = params.toString();
+    const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    window.history.replaceState({}, "", cleanUrl);
+    if (flag === "connected") {
+      setNotionOpen(true);
+    }
+  }, []);
+
   // Update document title dynamically
   useEffect(() => {
     document.title = activeChat ? `${activeChat.role_name} | Sona` : "Sona — Live Voice AI";
@@ -122,6 +147,11 @@ export default function App() {
       return;
     }
     return subscribeAuthState((user) => {
+      if (user) {
+        setChatsLoading(true);
+      } else {
+        setChatsLoading(false);
+      }
       setAuthUser(user);
       setAuthLoading(false);
     });
@@ -134,10 +164,12 @@ export default function App() {
       setActiveChatId(null);
       setMessages([]);
       setMemories([]);
+      if (!authLoading) setChatsLoading(false);
       return;
     }
 
     let mounted = true;
+    setChatsLoading(true);
     void (async () => {
       try {
         const [m, list] = await Promise.all([api.getMeta(), api.listChats()]);
@@ -148,6 +180,10 @@ export default function App() {
       } catch (err) {
         if (mounted) {
           setErrorBanner(err instanceof Error ? err.message : "Failed to connect to Sona backend.");
+        }
+      } finally {
+        if (mounted) {
+          setChatsLoading(false);
         }
       }
     })();
@@ -322,6 +358,8 @@ export default function App() {
     resetAiPlayback();
     clearVoiceInput();
     setUserFinalText("");
+    setNotionBlocks(null);
+    setNotionRecentBlockIds([]);
     setPreviousUserText("");
     setStatus("idle");
     setConnected(false);
@@ -407,6 +445,18 @@ export default function App() {
         setChats((prev) =>
           prev.map((c) => (c.id === activeChatId ? { ...c, memory_count: updated.length } : c))
         );
+      },
+      onNotionUpdated: (event) => {
+        setNotionBlocks(event.blocks);
+        setNotionRecentBlockIds(event.created_block_ids);
+        setNotionToast(event.heading);
+        if (notionToastTimerRef.current !== null) {
+          window.clearTimeout(notionToastTimerRef.current);
+        }
+        notionToastTimerRef.current = window.setTimeout(() => {
+          setNotionToast(null);
+          notionToastTimerRef.current = null;
+        }, 5500);
       },
       onError: (msg, turnId) => {
         if (turnId && activeTurnRef.current !== turnId) return;
@@ -516,7 +566,7 @@ export default function App() {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (roleModalOpen || memoryOpen || transcriptOpen || chatToDelete) return;
+      if (roleModalOpen || memoryOpen || transcriptOpen || notionOpen || chatToDelete) return;
       if (isTypingTarget(e.target)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
@@ -541,6 +591,7 @@ export default function App() {
     roleModalOpen,
     memoryOpen,
     transcriptOpen,
+    notionOpen,
     chatToDelete,
     handleToggleMic,
     handleInterrupt,
@@ -647,6 +698,27 @@ export default function App() {
   }, [activeChat]);
   const handleOpenMemory = useCallback(() => setMemoryOpen(true), []);
   const handleOpenTranscript = useCallback(() => setTranscriptOpen(true), []);
+  const handleOpenNotion = useCallback(() => {
+    setNotionToast(null);
+    setNotionOpen(true);
+  }, []);
+  const handleLinkNotionPage = useCallback(
+    async (page: NotionPageSummary | null) => {
+      if (!activeChatId) return;
+      const updated = await api.updateChat(activeChatId, {
+        notion_page_id: page?.id ?? "",
+        notion_page_title: page?.title ?? "",
+        notion_page_url: page?.url ?? "",
+      });
+      setChats((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      setNotionBlocks(null);
+      setNotionRecentBlockIds([]);
+    },
+    [activeChatId]
+  );
+  const handleNotionBlocksLoaded = useCallback((blocks: NotionBlock[]) => {
+    setNotionBlocks(blocks);
+  }, []);
   const handleToggleSubtitles = useCallback(() => setShowAiSubtitles((v) => !v), []);
   const handleToggleUserTranscript = useCallback(() => setShowUserTranscript((v) => !v), []);
   const handleDismissError = useCallback(() => setErrorBanner(null), []);
@@ -726,25 +798,50 @@ export default function App() {
   }, [clearVoiceInput, resetAiPlayback]);
 
   const anyOverlayOpen =
-    roleModalOpen || memoryOpen || transcriptOpen || Boolean(chatToDelete);
+    roleModalOpen || memoryOpen || transcriptOpen || notionOpen || Boolean(chatToDelete);
 
-  if (isFirebaseAuthConfigured && (authLoading || !authUser)) {
+  const isBooting =
+    authLoading || ((!isFirebaseAuthConfigured || Boolean(authUser)) && chatsLoading);
+
+  if (isBooting) {
     return (
       <div className="sona-shell">
         <AmbientBackdrop />
-        <div className="sona-layout">
-          <AuthScreen loading={authLoading} onSignInGoogle={signInWithGoogle} />
-        </div>
+        <main className="sona-launch-screen" aria-label="Loading Sona">
+          <div className="sona-launch-mark">
+            <img src="/sona-logo.png" alt="Sona" className="sona-launch-logo" />
+          </div>
+        </main>
+        <span className="sona-app-version" aria-hidden="true">
+          v{__APP_VERSION__}
+        </span>
       </div>
     );
   }
+
+  if (isFirebaseAuthConfigured && !authUser) {
+    return (
+      <div className="sona-shell">
+        <AmbientBackdrop />
+        <div className="sona-layout sona-fade-in">
+          <AuthScreen loading={false} onSignInGoogle={signInWithGoogle} />
+        </div>
+        <span className="sona-app-version" aria-hidden="true">
+          v{__APP_VERSION__}
+        </span>
+      </div>
+    );
+  }
+
+  const defaultSidebarOpen =
+    typeof window !== "undefined" ? window.innerWidth >= 768 : true;
 
   return (
     <div className="sona-shell">
       <AmbientBackdrop paused={anyOverlayOpen} />
 
-      <div className="sona-layout">
-        <SidebarProvider defaultOpen>
+      <div className="sona-layout sona-fade-in">
+        <SidebarProvider defaultOpen={defaultSidebarOpen}>
           <ChatSidebar
             chats={chats}
             activeChatId={activeChatId}
@@ -773,12 +870,15 @@ export default function App() {
               previousUserText={previousUserText}
               voiceInputPhase={voiceInputPhase}
               memoryCount={memories.length}
+              notionLinkedTitle={activeChat?.notion_page_title || ""}
+              notionToast={notionToast}
               overlayOpen={anyOverlayOpen}
               errorBanner={errorBanner}
               getMicLevel={getMicLevel}
               getAiLevel={getAiLevel}
               onCreateChat={handleNewChat}
               onEditRole={handleEditRole}
+              onOpenNotion={handleOpenNotion}
               onOpenMemory={handleOpenMemory}
               onOpenTranscript={handleOpenTranscript}
               onToggleMic={handleToggleMic}
@@ -823,6 +923,22 @@ export default function App() {
             roleName={activeChat.role_name}
             messages={messages}
             onClearHistory={handleClearHistory}
+          />
+
+          <NotionSheet
+            open={notionOpen}
+            onOpenChange={setNotionOpen}
+            chatId={activeChat.id}
+            roleName={activeChat.role_name}
+            linkedPageId={activeChat.notion_page_id || ""}
+            linkedPageTitle={activeChat.notion_page_title || ""}
+            linkedPageUrl={activeChat.notion_page_url || ""}
+            notionStatus={notionStatus}
+            liveBlocks={notionBlocks}
+            recentBlockIds={notionRecentBlockIds}
+            onStatusChange={setNotionStatus}
+            onLinkPage={handleLinkNotionPage}
+            onBlocksLoaded={handleNotionBlocksLoaded}
           />
         </>
       ) : null}

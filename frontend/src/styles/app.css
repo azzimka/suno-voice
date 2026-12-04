@@ -1686,6 +1686,70 @@ kbd,
   }
 }
 
+/* Minimalist Apple-style Launch Screen & Smooth Reveal */
+.sona-launch-screen {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sona-launch-mark {
+  width: 88px;
+  height: 88px;
+  border-radius: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.9),
+    0 14px 36px rgba(15, 23, 42, 0.08);
+  animation: sona-launch-breathe 1.8s ease-in-out infinite;
+}
+
+.sona-launch-logo {
+  width: 58px;
+  height: 58px;
+  object-fit: contain;
+  display: block;
+}
+
+@keyframes sona-launch-breathe {
+  0%, 100% {
+    opacity: 0.84;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+.sona-fade-in {
+  animation: sona-screen-reveal 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes sona-screen-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sona-launch-mark,
+  .sona-fade-in {
+    animation: none;
+  }
+}
+
 /* Google Sign-In Screen (Apple Liquid Glass) */
 .sona-auth-stage {
   height: 100%;
@@ -1844,4 +1908,350 @@ kbd,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Notion Notebook Sheet & Live Voice Toast */
+.sona-notion-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 8px 24px rgba(15, 23, 42, 0.08);
+  color: var(--sona-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 560;
+  cursor: pointer;
+  max-width: min(92%, 420px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: sona-select-pop 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sona-notion-toast-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #007aff;
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.2);
+  flex-shrink: 0;
+}
+
+.sona-notion-error {
+  border-radius: 14px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.09);
+  border: 1px solid rgba(239, 68, 68, 0.2);
+}
+
+.sona-notion-connect-card {
+  border-radius: 22px;
+  padding: 28px 20px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.sona-notion-hero-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: rgba(0, 122, 255, 0.12);
+  color: var(--sona-accent);
+  display: grid;
+  place-items: center;
+}
+
+.sona-notion-hero-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.sona-notion-hero-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--sona-ink);
+}
+
+.sona-notion-hero-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--sona-ink-muted);
+  max-width: 360px;
+}
+
+.sona-notion-picker,
+.sona-notion-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sona-notion-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sona-notion-page-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sona-notion-page-item {
+  width: 100%;
+  border-radius: 16px;
+  padding: 11px 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.76);
+  color: var(--sona-ink);
+  font: inherit;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.sona-notion-page-item:hover {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(0, 122, 255, 0.25);
+}
+
+.sona-notion-page-item[data-linked="true"] {
+  background: rgba(0, 122, 255, 0.1);
+  border-color: rgba(0, 122, 255, 0.32);
+}
+
+.sona-notion-page-icon {
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.sona-notion-page-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 560;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sona-notion-page-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sona-accent);
+  flex-shrink: 0;
+}
+
+.sona-notion-footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.sona-notion-page-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.sona-notion-page-bar-title {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--sona-ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sona-notion-page-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sona-notion-voice-tip {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--sona-ink-muted);
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: rgba(0, 122, 255, 0.07);
+  border: 1px solid rgba(0, 122, 255, 0.14);
+}
+
+.sona-notion-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sona-notion-block {
+  border-radius: 12px;
+  transition: background-color 240ms ease;
+}
+
+.sona-notion-block[data-fresh="true"] {
+  background: rgba(0, 122, 255, 0.08);
+  padding: 6px 10px;
+  border-left: 3px solid var(--sona-accent);
+}
+
+.sona-notion-block h3 {
+  margin: 8px 0 2px;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--sona-ink);
+}
+
+.sona-notion-block h4 {
+  margin: 6px 0 2px;
+  font-size: 15.5px;
+  font-weight: 660;
+  color: var(--sona-ink);
+}
+
+.sona-notion-block h5 {
+  margin: 4px 0 2px;
+  font-size: 14px;
+  font-weight: 640;
+  color: var(--sona-ink);
+}
+
+.sona-notion-block p {
+  margin: 0;
+  font-size: 13.8px;
+  line-height: 1.5;
+  color: var(--sona-ink);
+  white-space: pre-wrap;
+}
+
+.sona-notion-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(0, 122, 255, 0.18);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.sona-notion-bullet {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13.8px;
+  line-height: 1.48;
+  color: var(--sona-ink);
+  padding-left: 4px;
+}
+
+.sona-notion-dot {
+  color: var(--sona-accent);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.sona-notion-code {
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.055);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  overflow: hidden;
+}
+
+.sona-notion-code-lang {
+  display: block;
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--sona-ink-subtle);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.sona-notion-code pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--sona-ink);
+}
+
+.sona-notion-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.sona-notion-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.sona-notion-table th,
+.sona-notion-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  border-right: 1px solid rgba(15, 23, 42, 0.06);
+  vertical-align: top;
+}
+
+.sona-notion-table th {
+  font-weight: 650;
+  background: rgba(15, 23, 42, 0.04);
+  color: var(--sona-ink);
+}
+
+.sona-notion-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.sona-notion-table th:last-child,
+.sona-notion-table td:last-child {
+  border-right: 0;
+}
+
+.sona-notion-divider {
+  border: 0;
+  border-top: 1px solid rgba(15, 23, 42, 0.1);
+  margin: 6px 0;
 }

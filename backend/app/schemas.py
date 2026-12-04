@@ -38,6 +38,9 @@ class ChatUpdate(BaseModel):
     voice: str | None = None
     model: str | None = None
     icon_key: str | None = None
+    notion_page_id: str | None = Field(default=None, max_length=120)
+    notion_page_title: str | None = Field(default=None, max_length=240)
+    notion_page_url: str | None = Field(default=None, max_length=500)
 
     @field_validator("voice")
     @classmethod

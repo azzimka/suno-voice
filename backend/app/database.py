@@ -41,6 +41,9 @@ class Database:
                     voice TEXT NOT NULL DEFAULT 'troy',
                     model TEXT NOT NULL DEFAULT 'openai/gpt-oss-120b',
                     icon_key TEXT NOT NULL DEFAULT 'spark',
+                    notion_page_id TEXT NOT NULL DEFAULT '',
+                    notion_page_title TEXT NOT NULL DEFAULT '',
+                    notion_page_url TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -69,6 +72,17 @@ class Database:
 
                 CREATE INDEX IF NOT EXISTS idx_memories_chat
                     ON chat_memories(chat_id, updated_at);
+
+                CREATE TABLE IF NOT EXISTS notion_connections (
+                    user_id TEXT PRIMARY KEY,
+                    access_token TEXT NOT NULL,
+                    workspace_id TEXT NOT NULL DEFAULT '',
+                    workspace_name TEXT NOT NULL DEFAULT '',
+                    workspace_icon TEXT NOT NULL DEFAULT '',
+                    bot_id TEXT NOT NULL DEFAULT '',
+                    owner_email TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
             cur = await conn.execute("PRAGMA table_info(chats)")
@@ -76,6 +90,18 @@ class Database:
             if "user_id" not in cols:
                 await conn.execute(
                     "ALTER TABLE chats ADD COLUMN user_id TEXT NOT NULL DEFAULT 'local'"
+                )
+            if "notion_page_id" not in cols:
+                await conn.execute(
+                    "ALTER TABLE chats ADD COLUMN notion_page_id TEXT NOT NULL DEFAULT ''"
+                )
+            if "notion_page_title" not in cols:
+                await conn.execute(
+                    "ALTER TABLE chats ADD COLUMN notion_page_title TEXT NOT NULL DEFAULT ''"
+                )
+            if "notion_page_url" not in cols:
+                await conn.execute(
+                    "ALTER TABLE chats ADD COLUMN notion_page_url TEXT NOT NULL DEFAULT ''"
                 )
             await conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_chats_user_updated ON chats(user_id, updated_at DESC)"
@@ -179,6 +205,9 @@ class Database:
             "voice",
             "model",
             "icon_key",
+            "notion_page_id",
+            "notion_page_title",
+            "notion_page_url",
         }
         updates = {
             k: (v.strip() if isinstance(v, str) else v)
@@ -419,6 +448,91 @@ class Database:
         try:
             await conn.execute("DELETE FROM chat_memories WHERE chat_id = ?", (chat_id,))
             await conn.commit()
+        finally:
+            await conn.close()
+
+    # ---------- Notion Connections ----------
+
+    async def get_notion_connection(self, user_id: str = "local") -> dict[str, Any] | None:
+        conn = await self.connect()
+        try:
+            cur = await conn.execute(
+                """
+                SELECT user_id, access_token, workspace_id, workspace_name,
+                       workspace_icon, bot_id, owner_email, updated_at
+                FROM notion_connections
+                WHERE user_id = ?
+                """,
+                (user_id,),
+            )
+            row = await cur.fetchone()
+            return dict(row) if row else None
+        finally:
+            await conn.close()
+
+    async def upsert_notion_connection(
+        self, user_id: str, data: dict[str, Any]
+    ) -> dict[str, Any]:
+        now = _utc_now()
+        record = {
+            "user_id": user_id,
+            "access_token": str(data.get("access_token") or ""),
+            "workspace_id": str(data.get("workspace_id") or ""),
+            "workspace_name": str(data.get("workspace_name") or ""),
+            "workspace_icon": str(data.get("workspace_icon") or ""),
+            "bot_id": str(data.get("bot_id") or ""),
+            "owner_email": str(data.get("owner_email") or ""),
+            "updated_at": now,
+        }
+        conn = await self.connect()
+        try:
+            await conn.execute(
+                """
+                INSERT INTO notion_connections (
+                    user_id, access_token, workspace_id, workspace_name,
+                    workspace_icon, bot_id, owner_email, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    access_token = excluded.access_token,
+                    workspace_id = excluded.workspace_id,
+                    workspace_name = excluded.workspace_name,
+                    workspace_icon = excluded.workspace_icon,
+                    bot_id = excluded.bot_id,
+                    owner_email = excluded.owner_email,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    record["user_id"],
+                    record["access_token"],
+                    record["workspace_id"],
+                    record["workspace_name"],
+                    record["workspace_icon"],
+                    record["bot_id"],
+                    record["owner_email"],
+                    record["updated_at"],
+                ),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
+        return record
+
+    async def delete_notion_connection(self, user_id: str = "local") -> bool:
+        conn = await self.connect()
+        try:
+            cur = await conn.execute(
+                "DELETE FROM notion_connections WHERE user_id = ?", (user_id,)
+            )
+            await conn.execute(
+                """
+                UPDATE chats
+                SET notion_page_id = '', notion_page_title = '', notion_page_url = ''
+                WHERE user_id = ?
+                """,
+                (user_id,),
+            )
+            await conn.commit()
+            return cur.rowcount > 0
         finally:
             await conn.close()
 

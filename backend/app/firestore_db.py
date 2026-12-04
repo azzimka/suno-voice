@@ -90,6 +90,9 @@ class FirestoreDatabase:
             "voice": data.get("voice", "troy"),
             "model": data.get("model", settings.DEFAULT_LLM_MODEL),
             "icon_key": data.get("icon_key", "spark"),
+            "notion_page_id": "",
+            "notion_page_title": "",
+            "notion_page_url": "",
             "message_count": 0,
             "memory_count": 0,
             "created_at": now,
@@ -109,6 +112,9 @@ class FirestoreDatabase:
             "voice",
             "model",
             "icon_key",
+            "notion_page_id",
+            "notion_page_title",
+            "notion_page_url",
         }
         updates = {
             k: (v.strip() if isinstance(v, str) else v)
@@ -298,3 +304,55 @@ class FirestoreDatabase:
         chat_snap = await chat_ref.get()
         if chat_snap.exists:
             await chat_ref.update({"memory_count": 0})
+
+    # ---------- Notion Connections ----------
+
+    async def get_notion_connection(self, user_id: str = "local") -> dict[str, Any] | None:
+        client = self._get_client()
+        snap = await client.collection("notion_connections").document(user_id).get()
+        if not snap.exists:
+            return None
+        return snap.to_dict()
+
+    async def upsert_notion_connection(
+        self, user_id: str, data: dict[str, Any]
+    ) -> dict[str, Any]:
+        client = self._get_client()
+        record = {
+            "user_id": user_id,
+            "access_token": str(data.get("access_token") or ""),
+            "workspace_id": str(data.get("workspace_id") or ""),
+            "workspace_name": str(data.get("workspace_name") or ""),
+            "workspace_icon": str(data.get("workspace_icon") or ""),
+            "bot_id": str(data.get("bot_id") or ""),
+            "owner_email": str(data.get("owner_email") or ""),
+            "updated_at": _utc_now(),
+        }
+        await client.collection("notion_connections").document(user_id).set(record)
+        return record
+
+    async def delete_notion_connection(self, user_id: str = "local") -> bool:
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        client = self._get_client()
+        ref = client.collection("notion_connections").document(user_id)
+        snap = await ref.get()
+        existed = snap.exists
+        if existed:
+            await ref.delete()
+
+        docs = [
+            doc
+            async for doc in client.collection("chats")
+            .where(filter=FieldFilter("user_id", "==", user_id))
+            .stream()
+        ]
+        for i in range(0, len(docs), 400):
+            batch = client.batch()
+            for doc in docs[i : i + 400]:
+                batch.update(
+                    doc.reference,
+                    {"notion_page_id": "", "notion_page_title": "", "notion_page_url": ""},
+                )
+            await batch.commit()
+        return existed

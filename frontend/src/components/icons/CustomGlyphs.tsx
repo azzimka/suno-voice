@@ -118,6 +118,33 @@ export function TrashIcon() {
   );
 }
 
+export function NotebookIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4.2" y="2.8" width="11.6" height="14.4" rx="2.2" />
+      <path d="M7.2 2.8v14.4M9.6 7h3.8M9.6 10h3.8M9.6 13h2.4" />
+    </svg>
+  );
+}
+
+export function RefreshIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.15" />
+      <path d="M16.2 4.2v3h-3" />
+    </svg>
+  );
+}
+
+export function ExternalLinkIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M11.2 4.2h4.6v4.6M15.8 4.2L9.4 10.6" />
+      <path d="M14.4 11.4v3a1.6 1.6 0 0 1-1.6 1.6H5.6A1.6 1.6 0 0 1 4 14.4V7.2a1.6 1.6 0 0 1 1.6-1.6h3" />
+    </svg>
+  );
+}
+
 export function PlayAudioIcon() {
   return (
     <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">

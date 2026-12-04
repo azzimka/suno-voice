@@ -1,4 +1,9 @@
-import type { ChatMemory, ChatMessage, VoiceStatus } from "../types/voice";
+import type {
+  ChatMemory,
+  ChatMessage,
+  NotionUpdateEvent,
+  VoiceStatus,
+} from "../types/voice";
 import { wsUrl } from "./endpoints";
 import { getAuthToken } from "./firebase";
 
@@ -22,6 +27,7 @@ export interface VoiceSocketHandlers {
   onAudioChunk: (turnId: string, seq: number, text: string, wavBuffer: ArrayBuffer) => void;
   onTurnComplete: (message: ChatMessage) => void;
   onMemoryUpdated: (memories: ChatMemory[]) => void;
+  onNotionUpdated?: (event: NotionUpdateEvent) => void;
   onError: (message: string, turnId?: string) => void;
 }
 
@@ -130,6 +136,20 @@ export class VoiceSocketClient {
         case "memory_updated":
           if (Array.isArray(msg.memories)) {
             this.handlers.onMemoryUpdated(msg.memories as ChatMemory[]);
+          }
+          break;
+        case "notion_updated":
+          if (typeof msg.page_id === "string" && Array.isArray(msg.blocks)) {
+            this.handlers.onNotionUpdated?.({
+              action: msg.action === "replace_last" ? "replace_last" : "append",
+              heading: typeof msg.heading === "string" ? msg.heading : "Note saved",
+              page_id: msg.page_id,
+              page_title: typeof msg.page_title === "string" ? msg.page_title : "Notion Notebook",
+              blocks: msg.blocks as NotionUpdateEvent["blocks"],
+              created_block_ids: Array.isArray(msg.created_block_ids)
+                ? (msg.created_block_ids as string[])
+                : [],
+            });
           }
           break;
         case "error":

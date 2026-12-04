@@ -10,8 +10,10 @@ from fastapi.staticfiles import StaticFiles
 from .config import PROJECT_ROOT, settings
 from .database import db
 from .routes.chats import router as chats_router
+from .routes.notion import router as notion_router
 from .routes.voice_ws import router as voice_ws_router
 from .services.groq_client import close_groq_client
+from .services.notion_service import is_notion_configured
 
 
 @asynccontextmanager
@@ -42,12 +44,14 @@ async def health():
         "status": "ok",
         "groq_configured": bool(settings.GROQ_API_KEY),
         "stt_backend": "deepgram" if settings.DEEPGRAM_API_KEY else "groq",
+        "notion_configured": is_notion_configured(),
         "auth_enabled": settings.AUTH_ENABLED,
         "db_backend": settings.DB_BACKEND,
     }
 
 
 app.include_router(chats_router)
+app.include_router(notion_router)
 app.include_router(voice_ws_router)
 
 # Serve built frontend automatically in production / Docker

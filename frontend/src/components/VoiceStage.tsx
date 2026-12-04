@@ -9,6 +9,7 @@ import {
   HistoryIcon,
   MemoryNodesIcon,
   MicOffIcon,
+  NotebookIcon,
   PlusIcon,
   SlidersIcon,
 } from "./icons/CustomGlyphs";
@@ -30,12 +31,15 @@ interface VoiceStageProps {
   previousUserText: string;
   voiceInputPhase: "listening" | "transcribing" | null;
   memoryCount: number;
+  notionLinkedTitle?: string;
+  notionToast?: string | null;
   overlayOpen?: boolean;
   errorBanner: string | null;
   getMicLevel: () => number;
   getAiLevel: () => number;
   onCreateChat: () => void;
   onEditRole: () => void;
+  onOpenNotion: () => void;
   onOpenMemory: () => void;
   onOpenTranscript: () => void;
   onToggleMic: () => void;
@@ -185,12 +189,15 @@ export const VoiceStage = memo(function VoiceStage({
   previousUserText,
   voiceInputPhase,
   memoryCount,
+  notionLinkedTitle = "",
+  notionToast = null,
   overlayOpen = false,
   errorBanner,
   getMicLevel,
   getAiLevel,
   onCreateChat,
   onEditRole,
+  onOpenNotion,
   onOpenMemory,
   onOpenTranscript,
   onToggleMic,
@@ -266,6 +273,14 @@ export const VoiceStage = memo(function VoiceStage({
             "spacer",
             [
               {
+                label: notionLinkedTitle
+                  ? `Notion · ${notionLinkedTitle}`
+                  : "Notion Notebook",
+                icon: <NotebookIcon />,
+                pressed: Boolean(notionLinkedTitle),
+                onSelect: onOpenNotion,
+              },
+              {
                 label: memoryCount > 0 ? `Memory · ${memoryCount}` : "Memory",
                 icon: <MemoryNodesIcon />,
                 onSelect: onOpenMemory,
@@ -286,6 +301,17 @@ export const VoiceStage = memo(function VoiceStage({
       </div>
 
       <div className="sona-stage-body">
+        {notionToast ? (
+          <button
+            type="button"
+            className="sona-notion-toast"
+            onClick={onOpenNotion}
+          >
+            <span className="sona-notion-toast-dot" aria-hidden="true" />
+            <span>Saved to Notion · {notionToast}</span>
+          </button>
+        ) : null}
+
         {errorBanner ? (
           <Glass variant="regular" className="sona-error-banner" role="alert">
             <span>{errorBanner}</span>

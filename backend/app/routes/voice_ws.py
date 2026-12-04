@@ -16,6 +16,8 @@ from ..services.chunker import SpeechChunker
 from ..services.deepgram_stt import DeepgramLiveSession
 from ..services.llm import stream_llm_reply
 from ..services.memory import update_chat_memories_background
+from ..services.notion_copilot import looks_like_notion_intent, maybe_process_notion_turn
+from ..services.notion_service import get_page_blocks, render_blocks_as_text
 from ..services.stt import MAX_AUDIO_BYTES, transcribe_audio
 from ..services.tts import get_tts_provider
 
@@ -64,6 +66,44 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
     active_task: asyncio.Task[None] | None = None
     active_turn_id: str | None = None
     background_tasks: set[asyncio.Task[Any]] = set()
+    notion_cache: dict[str, Any] = {
+        "page_id": "",
+        "page_title": "",
+        "content": "",
+        "last_created_block_ids": [],
+    }
+
+    async def load_notion_context(current_chat: dict[str, Any], *, force: bool = False) -> tuple[dict[str, str] | None, str | None]:
+        page_id = (current_chat.get("notion_page_id") or "").strip()
+        if not page_id:
+            notion_cache["page_id"] = ""
+            notion_cache["page_title"] = ""
+            notion_cache["content"] = ""
+            return None, None
+
+        conn = await db.get_notion_connection(user_id=user_id)
+        access_token = (conn or {}).get("access_token") or ""
+        if not access_token:
+            return None, None
+
+        page_title = (current_chat.get("notion_page_title") or "Notion Notebook").strip()
+        if force or notion_cache["page_id"] != page_id:
+            try:
+                blocks = await get_page_blocks(access_token, page_id)
+                notion_cache["page_id"] = page_id
+                notion_cache["page_title"] = page_title
+                notion_cache["content"] = render_blocks_as_text(blocks)
+                if not force:
+                    notion_cache["last_created_block_ids"] = []
+            except Exception as exc:
+                logger.warning("Failed to preload Notion page %s: %s", page_id, exc)
+                notion_cache["page_id"] = page_id
+                notion_cache["page_title"] = page_title
+
+        return (
+            {"page_title": page_title, "content": notion_cache["content"]},
+            access_token,
+        )
 
     async def safe_send_json(payload: dict[str, Any]) -> None:
         async with send_lock:
@@ -122,6 +162,7 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
             )
 
             memories = await db.list_memories(chat_id)
+            notion_context, notion_access_token = await load_notion_context(current_chat)
 
             await safe_send_json({"type": "state", "status": "thinking", "turn_id": turn_id})
 
@@ -191,12 +232,19 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
             sender_task = asyncio.create_task(ordered_sender())
 
             try:
+                llm_kwargs: dict[str, Any] = {
+                    "input_source": input_source_override
+                    or ("voice" if audio_bytes is not None else "text"),
+                }
+                if notion_context is not None:
+                    llm_kwargs["notion_context"] = notion_context
+
                 async for token in stream_llm_reply(
                     current_chat,
                     history,
                     memories,
                     user_text,
-                    input_source=input_source_override or ("voice" if audio_bytes is not None else "text"),
+                    **llm_kwargs,
                 ):
                     full_reply_parts.append(token)
                     await safe_send_json(
@@ -256,6 +304,51 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
                 bg_task = asyncio.create_task(_bg_memory())
                 background_tasks.add(bg_task)
                 bg_task.add_done_callback(background_tasks.discard)
+
+                # 4. Decoupled zero-latency Notion Copilot writer (runs only on note/save/edit intent)
+                linked_page_id = (current_chat.get("notion_page_id") or "").strip()
+                if linked_page_id and notion_access_token and looks_like_notion_intent(user_text):
+                    linked_page_title = (current_chat.get("notion_page_title") or "Notion Notebook").strip()
+                    prev_block_ids = list(notion_cache.get("last_created_block_ids") or [])
+                    existing_text = str(notion_cache.get("content") or "")
+
+                    async def _bg_notion() -> None:
+                        result = await maybe_process_notion_turn(
+                            access_token=notion_access_token,
+                            page_id=linked_page_id,
+                            page_title=linked_page_title,
+                            existing_content=existing_text,
+                            history=history,
+                            user_text=user_text,
+                            assistant_text=full_reply,
+                            last_created_block_ids=prev_block_ids,
+                        )
+                        if not result:
+                            return
+                        notion_cache["last_created_block_ids"] = result["created_block_ids"]
+                        try:
+                            refreshed_blocks = await get_page_blocks(notion_access_token, linked_page_id)
+                            notion_cache["content"] = render_blocks_as_text(refreshed_blocks)
+                        except Exception:
+                            refreshed_blocks = result["blocks"]
+                        try:
+                            await safe_send_json(
+                                {
+                                    "type": "notion_updated",
+                                    "action": result["action"],
+                                    "heading": result["heading"],
+                                    "page_id": linked_page_id,
+                                    "page_title": linked_page_title,
+                                    "blocks": refreshed_blocks,
+                                    "created_block_ids": result["created_block_ids"],
+                                }
+                            )
+                        except Exception:
+                            pass
+
+                    notion_task = asyncio.create_task(_bg_notion())
+                    background_tasks.add(notion_task)
+                    notion_task.add_done_callback(background_tasks.discard)
 
             await safe_send_json({"type": "state", "status": "idle", "turn_id": turn_id})
 
