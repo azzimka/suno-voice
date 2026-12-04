@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { Button, Dialog, Sheet } from "glisse";
+import { Button, Dialog } from "glisse";
 import type { ChatMessage } from "../types/voice";
+import { SonaSheet } from "./SonaSheet";
 
 interface TranscriptSheetProps {
   open: boolean;
@@ -23,14 +24,14 @@ export const TranscriptSheet = memo(function TranscriptSheet({
   messages,
   onClearHistory,
 }: TranscriptSheetProps) {
-  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(false);
   const prevCountRef = useRef(messages.length);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
 
   const scrollToBottom = useCallback((smooth: boolean) => {
-    const scroller = bodyRef.current?.closest<HTMLElement>(".lg-sheet-body");
+    const scroller = scrollRef.current;
     if (!scroller) return;
     const target = scroller.scrollHeight;
     if (smooth) {
@@ -82,12 +83,11 @@ export const TranscriptSheet = memo(function TranscriptSheet({
 
   return (
     <>
-      <Sheet
+      <SonaSheet
         open={open}
         onOpenChange={onOpenChange}
         title="Transcript"
-        closeButton
-        snapPoints={[0.9]}
+        scrollRef={scrollRef}
         action={
           messages.length > 0 ? (
             <Button destructive size="sm" onClick={() => setConfirmClearOpen(true)}>
@@ -96,7 +96,7 @@ export const TranscriptSheet = memo(function TranscriptSheet({
           ) : undefined
         }
       >
-      <div ref={bodyRef} className="sona-transcript-body" data-lg-no-drag="">
+        <div className="sona-transcript-body">
         <div className="sona-transcript-subtitle" title={roleName}>
           {roleName}
         </div>
@@ -139,7 +139,7 @@ export const TranscriptSheet = memo(function TranscriptSheet({
 
         <div className="sona-transcript-spacer" aria-hidden="true" />
       </div>
-    </Sheet>
+    </SonaSheet>
 
       <Dialog
         open={confirmClearOpen}

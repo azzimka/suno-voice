@@ -1,8 +1,9 @@
 import { memo, useEffect, useState } from "react";
-import { Button, Dialog, Input, Sheet } from "glisse";
+import { Button, Dialog, Input } from "glisse";
 import type { ChatMemory } from "../types/voice";
 import { GlassSelect } from "./GlassSelect";
 import { PlusIcon, TrashIcon } from "./icons/CustomGlyphs";
+import { SonaSheet } from "./SonaSheet";
 
 interface MemorySheetProps {
   open: boolean;
@@ -66,12 +67,10 @@ export const MemorySheet = memo(function MemorySheet({
 
   return (
     <>
-      <Sheet
+      <SonaSheet
         open={open}
         onOpenChange={onOpenChange}
         title="Memory"
-        closeButton
-        snapPoints={[0.88]}
         action={
           memories.length > 0 ? (
             <Button destructive size="sm" onClick={() => setConfirmClearOpen(true)}>
@@ -80,7 +79,7 @@ export const MemorySheet = memo(function MemorySheet({
           ) : undefined
         }
       >
-      <div className="sona-sheet-body" data-lg-no-drag="">
+        <div className="sona-sheet-body">
         <div className="sona-transcript-subtitle" title={roleName}>
           {roleName}
         </div>
@@ -156,7 +155,7 @@ export const MemorySheet = memo(function MemorySheet({
 
         <div className="sona-transcript-spacer" aria-hidden="true" />
       </div>
-    </Sheet>
+    </SonaSheet>
 
       <Dialog
         open={confirmClearOpen}

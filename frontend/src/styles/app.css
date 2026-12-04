@@ -877,6 +877,22 @@ kbd,
   color: var(--sona-ink-subtle);
 }
 
+.sona-app-version {
+  position: fixed;
+  left: 50%;
+  bottom: max(4px, env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 3;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  color: rgba(15, 23, 42, 0.34);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .sona-kbd {
   font-size: 11px;
   padding: 1px 5px;
@@ -1250,85 +1266,155 @@ kbd,
   flex-shrink: 0;
 }
 
-/* High-FPS Sheet, Modal & Dialog optimizations (mobile-first scroll + crisp header) */
-.lg-scroll-edge > i {
-  /* Collapse Glisse's 4 stacked backdrop-filter blur overlays (4 extra GPU readbacks/frame). */
-  display: none !important;
+/* Pure-CSS Native-Scroll Bottom Sheet (zero JS touchmove / spring overhead) */
+.sona-native-sheet-root {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: auto;
 }
 
-/* Keep sheet header in its own dedicated non-overlapping zone so scrolled messages
-   never collide under the close button, title, or Clear button on iOS/Android. */
-.lg-sheet-bar {
-  padding: 8px 14px 10px !important;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+.sona-native-sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.24);
+  opacity: 0;
+  transition: opacity 220ms ease-out;
 }
 
-.lg-sheet-scroll.lg-scroll {
-  margin-top: 0 !important;
-  min-height: 0;
+.sona-native-sheet-root[data-open="true"] .sona-native-sheet-backdrop {
+  opacity: 1;
+}
+
+.sona-native-sheet-panel {
+  position: absolute;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  width: min(calc(100% - 24px), 580px);
+  height: min(86dvh, 720px);
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px));
   display: flex;
   flex-direction: column;
-}
-
-/* Always allow native momentum vertical scrolling inside sheet bodies on iOS & Android
-   (never locked to overflow:hidden and never masked with -webkit-mask-image). */
-.lg-sheet-body {
-  overflow-y: auto !important;
-  overflow-x: hidden !important;
-  -webkit-overflow-scrolling: touch;
-  touch-action: pan-y;
-  overscroll-behavior-y: contain;
-  padding: 14px 18px calc(28px + env(safe-area-inset-bottom, 0px)) !important;
-  scroll-padding-top: 12px;
-}
-
-.lg-sheet-panel.lg-glass,
-.lg-dialog-card.lg-glass {
-  --lg-blur: 10px;
-  --lg-glass: rgb(255 255 255 / 0.9);
-  background-color: rgb(255 255 255 / 0.9);
-  contain: layout paint style;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
+  overflow: hidden;
+  border-radius: 30px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 14px 36px rgba(15, 23, 42, 0.16),
+    0 2px 8px rgba(15, 23, 42, 0.06);
+  transform: translate3d(-50%, calc(100% + 28px), 0);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
-/* Eliminate expensive nested backdrop-filter passes on controls inside sheets & dialogs.
-   They sit on a bright frosted white surface already, so skipping nested GPU readbacks
-   makes open/close animations silky-smooth on low-end mobile GPUs. */
-.lg-sheet-panel .lg-glass,
+.sona-native-sheet-root[data-open="true"] .sona-native-sheet-panel {
+  transform: translate3d(-50%, 0, 0);
+}
+
+.sona-native-sheet-panel .lg-glass {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.sona-native-sheet-header {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.sona-native-sheet-close {
+  justify-self: start;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(15, 23, 42, 0.05);
+  color: var(--sona-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sona-native-sheet-close:active {
+  background: rgba(15, 23, 42, 0.12);
+}
+
+.sona-native-sheet-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  text-align: center;
+  color: var(--sona-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sona-native-sheet-action {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sona-native-sheet-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  padding: 14px 18px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 767px) {
+  .sona-native-sheet-panel {
+    bottom: max(6px, env(safe-area-inset-bottom, 0px));
+    width: calc(100% - 12px);
+    height: min(88dvh, calc(100dvh - 16px - env(safe-area-inset-top, 0px)));
+    border-radius: 26px 26px 22px 22px;
+  }
+
+  .sona-native-sheet-scroll {
+    padding: 12px 14px calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sona-native-sheet-backdrop,
+  .sona-native-sheet-panel {
+    transition: none;
+  }
+}
+
+/* Dialog optimizations (confirmations & role modal) */
+.lg-dialog-card.lg-glass {
+  --lg-blur: 10px;
+  --lg-glass: rgb(255 255 255 / 0.94);
+  background-color: rgb(255 255 255 / 0.94);
+}
+
 .lg-dialog-card .lg-glass {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 
-/* On phones / touch devices, avoid full-viewport live backdrop-filter blur during
-   60fps vertical spring translation so even budget Android & older iPhones hit locked 60fps. */
 @media (max-width: 767px), (pointer: coarse) {
-  .lg-sheet-panel.lg-glass,
   .lg-dialog-card.lg-glass {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
-    background: linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.97) 0%,
-      rgba(246, 250, 255, 0.95) 100%
-    ) !important;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.98),
-      0 8px 24px rgba(15, 23, 42, 0.14) !important;
-  }
-}
-
-@media (max-width: 767px) {
-  .lg-sheet-panel.lg-glass {
-    width: calc(100% - 12px) !important;
-    max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px)) !important;
-    border-radius: 28px 28px 22px 22px !important;
-  }
-
-  .lg-sheet-body {
-    padding: 12px 14px calc(32px + env(safe-area-inset-bottom, 0px)) !important;
+    background: rgba(255, 255, 255, 0.97) !important;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16) !important;
   }
 }
 
@@ -1337,10 +1423,8 @@ kbd,
   --lg-rim-shine: 0.72;
   --lg-glass: var(--lg-sidebar-glass);
   background-color: var(--lg-sidebar-glass);
-  contain: layout style;
 }
 
-.lg-sheet-scrim,
 .lg-dialog-scrim {
   will-change: opacity;
 }
@@ -1417,8 +1501,6 @@ kbd,
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.92);
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
-  content-visibility: auto;
-  contain-intrinsic-size: auto 62px;
 }
 
 .sona-memory-cat {
@@ -1480,8 +1562,6 @@ kbd,
   display: flex;
   flex-direction: column;
   gap: 4px;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 68px;
 }
 
 .sona-transcript-row[data-sender="user"] {

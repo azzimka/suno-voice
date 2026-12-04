@@ -845,6 +845,9 @@ export default function App() {
       />
 
       <GlassTooltipLayer />
+      <span className="sona-app-version" aria-hidden="true">
+        v{__APP_VERSION__}
+      </span>
     </div>
   );
 }
