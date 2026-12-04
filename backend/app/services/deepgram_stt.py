@@ -84,6 +84,7 @@ class DeepgramLiveSession:
         self._send_lock = asyncio.Lock()
         self._reader_task: asyncio.Task[None] | None = None
         self._keepalive_task: asyncio.Task[None] | None = None
+        self._flush_timer_task: asyncio.Task[None] | None = None
         self._closed = False
         self._last_audio_ts = time.monotonic()
 
@@ -139,10 +140,41 @@ class DeepgramLiveSession:
         self._last_audio_ts = time.monotonic()
         return await self._send_frame(pcm_bytes)
 
+    def _cancel_flush_timer(self) -> None:
+        task = self._flush_timer_task
+        self._flush_timer_task = None
+        if task and task is not asyncio.current_task() and not task.done():
+            task.cancel()
+
+    def _schedule_flush(self, delay: float) -> None:
+        self._cancel_flush_timer()
+        if self._closed:
+            return
+
+        async def _delayed() -> None:
+            try:
+                await asyncio.sleep(delay)
+                if self._closed:
+                    return
+                if self._committed_parts or self._interim:
+                    final_text = " ".join(
+                        part for part in [*self._committed_parts, self._interim] if part
+                    ).strip()
+                    await self._flush_utterance(final_text)
+            except asyncio.CancelledError:
+                return
+
+        self._flush_timer_task = asyncio.create_task(_delayed())
+
     async def finalize(self) -> None:
         await self._send_frame(json.dumps({"type": "Finalize"}))
+        if self._committed_parts or self._interim:
+            # Failsafe: if Deepgram already flushed or sends an empty finalize ack,
+            # never leave the user stuck in "Listening".
+            self._schedule_flush(0.4)
 
     def reset_utterance(self) -> None:
+        self._cancel_flush_timer()
         self._committed_parts.clear()
         self._interim = ""
         self._last_emitted = None
@@ -165,6 +197,7 @@ class DeepgramLiveSession:
 
             is_final = bool(data.get("is_final"))
             speech_final = bool(data.get("speech_final"))
+            from_finalize = bool(data.get("from_finalize"))
 
             if is_final:
                 if transcript:
@@ -172,6 +205,8 @@ class DeepgramLiveSession:
                 self._interim = ""
             else:
                 self._interim = transcript
+                if transcript:
+                    self._cancel_flush_timer()
 
             committed_str = " ".join(self._committed_parts).strip()
             pair = (committed_str, self._interim)
@@ -179,8 +214,12 @@ class DeepgramLiveSession:
                 self._last_emitted = pair
                 await self._on_transcript(committed_str, self._interim)
 
-            if speech_final and committed_str:
+            if (speech_final or from_finalize) and committed_str:
                 await self._flush_utterance(committed_str)
+            elif is_final and committed_str and not self._interim:
+                # Watchdog: if Deepgram committed text without speech_final and no more
+                # words arrive within 1.25s, hand off automatically to the LLM.
+                self._schedule_flush(1.25)
 
         elif event_type == "UtteranceEnd":
             if self._committed_parts or self._interim:
@@ -242,6 +281,7 @@ class DeepgramLiveSession:
 
     async def close(self) -> None:
         self._closed = True
+        self._cancel_flush_timer()
         ws = self._ws
         self._ws = None
 

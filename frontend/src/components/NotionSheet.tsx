@@ -221,9 +221,7 @@ export const NotionSheet = memo(function NotionSheet({
               </div>
               <h3 className="sona-notion-hero-title">Connect your Notion</h3>
               <p className="sona-notion-hero-desc">
-                Link a Notion page to <strong>{roleName}</strong>. Speak naturally and say{" "}
-                <em>“save this to my notebook”</em> — Sona saves structured notes straight into
-                Notion and quizzes you from them.
+                Save voice notes straight to Notion and review them anytime.
               </p>
               <Button
                 variant="filled"
@@ -282,9 +280,9 @@ export const NotionSheet = memo(function NotionSheet({
                           <span className="sona-notion-page-title">{page.title}</span>
                           <span className="sona-notion-page-badge">
                             {linkingId === page.id
-                              ? "Linking..."
+                              ? "Connecting..."
                               : isLinked
-                              ? "Linked"
+                              ? "Connected"
                               : "Select"}
                           </span>
                         </button>
@@ -323,9 +321,9 @@ export const NotionSheet = memo(function NotionSheet({
               </div>
 
               <div className="sona-notion-linked-meta">
-                <span className="sona-notion-linked-label">Linked Notion Page</span>
+                <span className="sona-notion-linked-label">Connected Notion Page</span>
                 <h3 className="sona-notion-linked-title" title={linkedPageTitle}>
-                  {linkedPageTitle || "Linked Page"}
+                  {linkedPageTitle || "Connected Page"}
                 </h3>
               </div>
 

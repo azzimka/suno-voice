@@ -222,6 +222,21 @@ def test_deepgram_live_session_preserves_committed_words_and_flushes_utterances(
         })
         await session.handle_event({"type": "UtteranceEnd"})
 
+        # Third turn committed without speech_final, then flushed via empty from_finalize ack
+        await session.handle_event({
+            "type": "Results",
+            "is_final": True,
+            "speech_final": False,
+            "channel": {"alternatives": [{"transcript": "I have a lot of tasks."}]},
+        })
+        await session.handle_event({
+            "type": "Results",
+            "is_final": True,
+            "speech_final": False,
+            "from_finalize": True,
+            "channel": {"alternatives": [{"transcript": ""}]},
+        })
+
     asyncio.run(exercise())
 
     assert deltas == [
@@ -230,5 +245,6 @@ def test_deepgram_live_session_preserves_committed_words_and_flushes_utterances(
         ("Hey Elon,", "how are"),
         ("Hey Elon, how are you?", ""),
         ("Tell me more", ""),
+        ("I have a lot of tasks.", ""),
     ]
-    assert finals == ["Hey Elon, how are you?", "Tell me more"]
+    assert finals == ["Hey Elon, how are you?", "Tell me more", "I have a lot of tasks."]

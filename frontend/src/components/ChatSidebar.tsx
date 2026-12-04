@@ -165,8 +165,8 @@ export const ChatSidebar = memo(function ChatSidebar({
         </SidebarContent>
       </ScrollArea>
 
-      {user ? (
-        <SidebarFooter>
+      <SidebarFooter>
+        {user ? (
           <div className="sona-user-footer">
             {user.photoURL ? (
               <img
@@ -194,8 +194,11 @@ export const ChatSidebar = memo(function ChatSidebar({
               />
             ) : null}
           </div>
-        </SidebarFooter>
-      ) : null}
+        ) : null}
+        <div className="sona-sidebar-version" aria-hidden="true">
+          v{__APP_VERSION__}
+        </div>
+      </SidebarFooter>
     </Sidebar>
   );
 });

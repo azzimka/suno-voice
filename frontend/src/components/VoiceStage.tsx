@@ -207,8 +207,84 @@ export const VoiceStage = memo(function VoiceStage({
   onSendText,
   onDismissError,
 }: VoiceStageProps) {
-  const { open: sidebarOpen, isMobile } = useSidebar();
+  const { open: sidebarOpen, isMobile, openMobile, setOpenMobile } = useSidebar();
   const desktopSidebarOpen = sidebarOpen && !isMobile;
+
+  // Anywhere-on-screen horizontal swipe gesture to open/close mobile sidebar cleanly
+  useEffect(() => {
+    if (!isMobile) return;
+
+    let start: { x: number; y: number; t: number } | null = null;
+
+    const isIgnoredTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      return Boolean(
+        target.closest(
+          'input, textarea, select, [contenteditable="true"], [role="slider"], dialog[open]'
+        )
+      );
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (overlayOpen || e.touches.length !== 1 || isIgnoredTarget(e.target)) {
+        start = null;
+        return;
+      }
+      const touch = e.touches[0];
+      start = { x: touch.clientX, y: touch.clientY, t: performance.now() };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!start || e.touches.length !== 1) {
+        start = null;
+        return;
+      }
+      const touch = e.touches[0];
+      const dx = Math.abs(touch.clientX - start.x);
+      const dy = Math.abs(touch.clientY - start.y);
+      // Cancel immediately if user is scrolling vertically
+      if (dy > 24 && dy > dx) {
+        start = null;
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (!start || e.changedTouches.length !== 1) {
+        start = null;
+        return;
+      }
+      const touch = e.changedTouches[0];
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+      const dt = performance.now() - start.t;
+      start = null;
+
+      if (dt > 650 || Math.abs(dx) < 52 || Math.abs(dx) <= Math.abs(dy) * 1.6) {
+        return;
+      }
+
+      if (!openMobile && dx > 0) {
+        setOpenMobile(true);
+      } else if (openMobile && dx < 0) {
+        setOpenMobile(false);
+      }
+    };
+
+    const onTouchCancel = () => {
+      start = null;
+    };
+
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    return () => {
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchCancel);
+    };
+  }, [isMobile, openMobile, overlayOpen, setOpenMobile]);
 
   const orbAgentState: AgentState =
     status === "speaking"

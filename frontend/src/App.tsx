@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, Dialog, SidebarInset, SidebarProvider } from "glisse";
+import { Button, Dialog, SidebarInset, SidebarProvider, Spinner } from "glisse";
 import { AmbientBackdrop } from "./components/AmbientBackdrop";
 import { AuthScreen } from "./components/AuthScreen";
 import { ChatSidebar } from "./components/ChatSidebar";
@@ -808,9 +808,7 @@ export default function App() {
       <div className="sona-shell">
         <AmbientBackdrop />
         <main className="sona-launch-screen" aria-label="Loading Sona">
-          <div className="sona-launch-mark">
-            <img src="/sona-logo.png" alt="Sona" className="sona-launch-logo" />
-          </div>
+          <Spinner size="lg" aria-label="Loading" />
         </main>
         <span className="sona-app-version" aria-hidden="true">
           v{__APP_VERSION__}
@@ -961,9 +959,6 @@ export default function App() {
       />
 
       <GlassTooltipLayer />
-      <span className="sona-app-version" aria-hidden="true">
-        v{__APP_VERSION__}
-      </span>
     </div>
   );
 }
