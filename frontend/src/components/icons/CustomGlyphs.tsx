@@ -120,10 +120,13 @@ export function TrashIcon() {
 
 export function NotebookIcon() {
   return (
-    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="4.2" y="2.8" width="11.6" height="14.4" rx="2.2" />
-      <path d="M7.2 2.8v14.4M9.6 7h3.8M9.6 10h3.8M9.6 13h2.4" />
-    </svg>
+    <img
+      src="/notion-sona.png"
+      alt=""
+      aria-hidden="true"
+      className="sona-notion-glyph"
+      draggable={false}
+    />
   );
 }
 

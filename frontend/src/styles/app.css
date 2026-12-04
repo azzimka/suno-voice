@@ -1965,19 +1965,32 @@ kbd,
   gap: 12px;
 }
 
+.sona-notion-glyph {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+
+.sona-notion-toast-logo {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+
 .sona-notion-hero-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 16px;
-  background: rgba(0, 122, 255, 0.12);
-  color: var(--sona-accent);
+  width: 56px;
+  height: 56px;
   display: grid;
   place-items: center;
 }
 
-.sona-notion-hero-icon svg {
-  width: 24px;
-  height: 24px;
+.sona-notion-hero-icon .sona-notion-glyph {
+  width: 48px;
+  height: 48px;
 }
 
 .sona-notion-hero-title {
@@ -2071,6 +2084,80 @@ kbd,
   justify-content: space-between;
   gap: 8px;
   padding-top: 6px;
+}
+
+.sona-notion-compact-body {
+  padding-bottom: 6px;
+}
+
+.sona-notion-linked-card {
+  border-radius: 22px;
+  padding: 26px 20px 22px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.sona-notion-linked-logo {
+  display: grid;
+  place-items: center;
+}
+
+.sona-notion-linked-logo img {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  display: block;
+}
+
+.sona-notion-linked-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.sona-notion-linked-label {
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--sona-accent);
+}
+
+.sona-notion-linked-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+  color: var(--sona-ink);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sona-notion-linked-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.sona-notion-linked-hint {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--sona-ink-subtle);
+  max-width: 340px;
 }
 
 .sona-notion-page-bar {

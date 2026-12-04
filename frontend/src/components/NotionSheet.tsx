@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useState } from "react";
 import { Button, Dialog, Input, Sheet } from "glisse";
 import { api } from "../lib/api";
 import type { NotionBlock, NotionPageSummary, NotionStatus } from "../types/voice";
-import { ExternalLinkIcon, NotebookIcon, RefreshIcon } from "./icons/CustomGlyphs";
+import { ExternalLinkIcon, NotebookIcon, PlusIcon } from "./icons/CustomGlyphs";
 
 interface NotionSheetProps {
   open: boolean;
@@ -23,31 +23,25 @@ interface NotionSheetProps {
 export const NotionSheet = memo(function NotionSheet({
   open,
   onOpenChange,
-  chatId,
   roleName,
   linkedPageId,
   linkedPageTitle,
   linkedPageUrl,
   notionStatus,
-  liveBlocks,
-  recentBlockIds,
   onStatusChange,
   onLinkPage,
-  onBlocksLoaded,
 }: NotionSheetProps) {
   const [connecting, setConnecting] = useState(false);
   const [pickingPage, setPickingPage] = useState(false);
   const [pages, setPages] = useState<NotionPageSummary[]>([]);
   const [pagesLoading, setPagesLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [contentLoading, setContentLoading] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [linkingId, setLinkingId] = useState<string | null>(null);
 
   const connected = Boolean(notionStatus?.connected);
-  const recentSet = new Set(recentBlockIds);
 
   const loadPages = useCallback(async (query = "") => {
     setPagesLoading(true);
@@ -62,24 +56,11 @@ export const NotionSheet = memo(function NotionSheet({
     }
   }, []);
 
-  const loadContent = useCallback(async () => {
-    if (!linkedPageId) return;
-    setContentLoading(true);
-    setErrorText(null);
-    try {
-      const res = await api.getChatNotionContent(chatId);
-      onBlocksLoaded(res.blocks);
-    } catch (err) {
-      setErrorText(err instanceof Error ? err.message : "Could not load page content.");
-    } finally {
-      setContentLoading(false);
-    }
-  }, [chatId, linkedPageId, onBlocksLoaded]);
-
-  // Refresh status & data when sheet opens
+  // Refresh status & page list when sheet opens
   useEffect(() => {
     if (!open) {
       setConfirmDisconnectOpen(false);
+      setPickingPage(false);
       return;
     }
 
@@ -89,12 +70,8 @@ export const NotionSheet = memo(function NotionSheet({
         const st = await api.getNotionStatus();
         if (!active) return;
         onStatusChange(st);
-        if (st.connected) {
-          if (!linkedPageId || pickingPage) {
-            await loadPages(searchQuery);
-          } else {
-            await loadContent();
-          }
+        if (st.connected && (!linkedPageId || pickingPage)) {
+          await loadPages(searchQuery);
         }
       } catch (err) {
         if (active) {
@@ -148,7 +125,6 @@ export const NotionSheet = memo(function NotionSheet({
         "width=560,height=700,noopener=no"
       );
       if (!popup) {
-        // Popup blocked -> fall back to same-tab redirect
         window.location.href = url;
         return;
       }
@@ -206,13 +182,12 @@ export const NotionSheet = memo(function NotionSheet({
         onOpenChange={onOpenChange}
         title="Notion Notebook"
         closeButton
-        snapPoints={[0.9]}
         action={
-          connected ? (
+          connected && linkedPageId ? (
             <Button
               size="sm"
               onClick={() => {
-                if (showPicker && linkedPageId) {
+                if (pickingPage) {
                   setPickingPage(false);
                 } else {
                   setPickingPage(true);
@@ -220,12 +195,12 @@ export const NotionSheet = memo(function NotionSheet({
                 }
               }}
             >
-              {showPicker && linkedPageId ? "Back" : "Pages"}
+              {pickingPage ? "Back" : "Pages"}
             </Button>
           ) : undefined
         }
       >
-        <div className="sona-sheet-body" data-lg-no-drag="">
+        <div className="sona-sheet-body sona-notion-compact-body" data-lg-no-drag="">
           <div className="sona-transcript-subtitle" title={roleName}>
             {roleName}
             {connected && notionStatus?.workspace_name
@@ -247,8 +222,8 @@ export const NotionSheet = memo(function NotionSheet({
               <h3 className="sona-notion-hero-title">Connect your Notion</h3>
               <p className="sona-notion-hero-desc">
                 Link a Notion page to <strong>{roleName}</strong>. Speak naturally and say{" "}
-                <em>“save this to my notebook”</em> — Sona formats clean headings, comparisons,
-                and code blocks straight into Notion, and quizzes you from your notes.
+                <em>“save this to my notebook”</em> — Sona saves structured notes straight into
+                Notion and quizzes you from them.
               </p>
               <Button
                 variant="filled"
@@ -270,7 +245,7 @@ export const NotionSheet = memo(function NotionSheet({
               >
                 <Input
                   aria-label="Search Notion pages"
-                  placeholder="Search your shared Notion pages..."
+                  placeholder="Search your Notion pages..."
                   value={searchQuery}
                   onValueChange={setSearchQuery}
                   size="md"
@@ -285,8 +260,8 @@ export const NotionSheet = memo(function NotionSheet({
                 <div className="sona-transcript-empty">Loading your Notion pages...</div>
               ) : pages.length === 0 ? (
                 <div className="sona-transcript-empty">
-                  No shared pages found. Click <strong>Re-authorize</strong> below to grant Sona
-                  access to the pages you want to use.
+                  No pages shared yet. Click <strong>Add Notion Page</strong> below to pick pages
+                  from your Notion workspace.
                 </div>
               ) : (
                 <ul className="sona-notion-page-list">
@@ -320,8 +295,13 @@ export const NotionSheet = memo(function NotionSheet({
               )}
 
               <div className="sona-notion-footer-actions">
-                <Button size="sm" onClick={() => void handleConnect()} loading={connecting}>
-                  Re-authorize pages
+                <Button
+                  size="sm"
+                  icon={<PlusIcon />}
+                  onClick={() => void handleConnect()}
+                  loading={connecting}
+                >
+                  Add Notion Page
                 </Button>
                 <Button
                   size="sm"
@@ -333,113 +313,50 @@ export const NotionSheet = memo(function NotionSheet({
               </div>
             </div>
           ) : (
-            <div className="sona-notion-viewer">
-              <div className="sona-notion-page-bar">
-                <div className="sona-notion-page-bar-title" title={linkedPageTitle}>
+            <div className="sona-notion-linked-card">
+              <div className="sona-notion-linked-logo" aria-hidden="true">
+                <img
+                  src="/notion-sona.png"
+                  alt=""
+                  draggable={false}
+                />
+              </div>
+
+              <div className="sona-notion-linked-meta">
+                <span className="sona-notion-linked-label">Linked Notion Page</span>
+                <h3 className="sona-notion-linked-title" title={linkedPageTitle}>
                   {linkedPageTitle || "Linked Page"}
-                </div>
-                <div className="sona-notion-page-bar-actions">
+                </h3>
+              </div>
+
+              <div className="sona-notion-linked-actions">
+                {linkedPageUrl ? (
                   <Button
-                    size="sm"
-                    icon={<RefreshIcon />}
-                    aria-label="Refresh Notion page"
-                    loading={contentLoading}
-                    onClick={() => void loadContent()}
-                  />
-                  {linkedPageUrl ? (
-                    <Button
-                      size="sm"
-                      icon={<ExternalLinkIcon />}
-                      onClick={() => window.open(linkedPageUrl, "_blank", "noopener,noreferrer")}
-                    >
-                      Open
-                    </Button>
-                  ) : null}
-                </div>
+                    variant="filled"
+                    size="md"
+                    icon={<ExternalLinkIcon />}
+                    onClick={() => window.open(linkedPageUrl, "_blank", "noopener,noreferrer")}
+                  >
+                    Open in Notion
+                  </Button>
+                ) : null}
+                <Button
+                  size="md"
+                  onClick={() => {
+                    setPickingPage(true);
+                    void loadPages(searchQuery);
+                  }}
+                >
+                  Change Page
+                </Button>
               </div>
 
-              <div className="sona-notion-voice-tip">
-                Say <strong>“save this to my notebook”</strong> to add structured notes, or{" "}
-                <strong>“quiz me on my notes”</strong> for Active Recall.
-              </div>
-
-              {contentLoading && (!liveBlocks || liveBlocks.length === 0) ? (
-                <div className="sona-transcript-empty">Syncing notes from Notion...</div>
-              ) : !liveBlocks || liveBlocks.length === 0 ? (
-                <div className="sona-transcript-empty">
-                  This Notion page is empty so far. Talk with {roleName} and say{" "}
-                  <em>“write this down in my notebook”</em> — your notes will appear here live.
-                </div>
-              ) : (
-                <div className="sona-notion-blocks">
-                  {liveBlocks.map((block) => {
-                    const isFresh = recentSet.has(block.id);
-                    return (
-                      <div
-                        key={block.id}
-                        className={`sona-notion-block sona-notion-block--${block.type}`}
-                        data-fresh={isFresh ? "true" : "false"}
-                      >
-                        {block.type === "heading_1" ? (
-                          <h3>{block.text}</h3>
-                        ) : block.type === "heading_2" ? (
-                          <h4>{block.text}</h4>
-                        ) : block.type === "heading_3" ? (
-                          <h5>{block.text}</h5>
-                        ) : block.type === "callout" ? (
-                          <div className="sona-notion-callout">
-                            <span aria-hidden="true">{block.icon || "💡"}</span>
-                            <p>{block.text}</p>
-                          </div>
-                        ) : block.type === "bulleted_list_item" ||
-                          block.type === "numbered_list_item" ? (
-                          <div className="sona-notion-bullet">
-                            <span className="sona-notion-dot" aria-hidden="true">
-                              •
-                            </span>
-                            <span>{block.text}</span>
-                          </div>
-                        ) : block.type === "code" ? (
-                          <div className="sona-notion-code">
-                            {block.language ? (
-                              <span className="sona-notion-code-lang">{block.language}</span>
-                            ) : null}
-                            <pre>
-                              <code>{block.text}</code>
-                            </pre>
-                          </div>
-                        ) : block.type === "table" && block.rows && block.rows.length > 0 ? (
-                          <div className="sona-notion-table-wrap">
-                            <table className="sona-notion-table">
-                              <tbody>
-                                {block.rows.map((row, rIdx) => (
-                                  <tr key={rIdx} data-header={rIdx === 0 && block.has_column_header ? "true" : "false"}>
-                                    {row.map((cell, cIdx) =>
-                                      rIdx === 0 && block.has_column_header ? (
-                                        <th key={cIdx}>{cell}</th>
-                                      ) : (
-                                        <td key={cIdx}>{cell}</td>
-                                      )
-                                    )}
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        ) : block.type === "divider" ? (
-                          <hr className="sona-notion-divider" />
-                        ) : (
-                          <p>{block.text}</p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              <p className="sona-notion-linked-hint">
+                Say <strong>“save this to my notebook”</strong> or{" "}
+                <strong>“quiz me on my notes”</strong> anytime.
+              </p>
             </div>
           )}
-
-          <div className="sona-transcript-spacer" aria-hidden="true" />
         </div>
       </Sheet>
 

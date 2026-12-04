@@ -307,7 +307,13 @@ export const VoiceStage = memo(function VoiceStage({
             className="sona-notion-toast"
             onClick={onOpenNotion}
           >
-            <span className="sona-notion-toast-dot" aria-hidden="true" />
+            <img
+              src="/notion-sona.png"
+              alt=""
+              aria-hidden="true"
+              className="sona-notion-toast-logo"
+              draggable={false}
+            />
             <span>Saved to Notion · {notionToast}</span>
           </button>
         ) : null}
