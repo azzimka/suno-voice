@@ -13,6 +13,7 @@ from ..auth import verify_ws_user_id
 from ..config import settings
 from ..database import db
 from ..services.chunker import SpeechChunker
+from ..services.deepgram_stt import DeepgramLiveSession
 from ..services.llm import stream_llm_reply
 from ..services.memory import update_chat_memories_background
 from ..services.stt import MAX_AUDIO_BYTES, transcribe_audio
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 INPUT_AUDIO_MAGIC = b"SONA"
 INPUT_AUDIO_HEADER = len(INPUT_AUDIO_MAGIC) + 36
+STREAM_AUDIO_MAGIC = b"SPCM"
 
 
 def read_turn_id(value: object) -> str | None:
@@ -56,6 +58,9 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
 
     await websocket.accept()
     send_lock = asyncio.Lock()
+    dg_lock = asyncio.Lock()
+    dg_session: DeepgramLiveSession | None = None
+    stream_turn_id: str | None = None
     active_task: asyncio.Task[None] | None = None
     active_turn_id: str | None = None
     background_tasks: set[asyncio.Task[Any]] = set()
@@ -83,6 +88,7 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
         turn_id: str,
         audio_bytes: bytes | None = None,
         text_override: str | None = None,
+        input_source_override: str | None = None,
     ) -> None:
         try:
             # Always fetch freshest chat settings (role/voice/model may have been edited mid-session)
@@ -190,7 +196,7 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
                     history,
                     memories,
                     user_text,
-                    input_source="voice" if audio_bytes is not None else "text",
+                    input_source=input_source_override or ("voice" if audio_bytes is not None else "text"),
                 ):
                     full_reply_parts.append(token)
                     await safe_send_json(
@@ -270,8 +276,87 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
             except Exception:
                 pass
 
+    async def on_dg_transcript(committed: str, interim: str) -> None:
+        nonlocal stream_turn_id
+        if stream_turn_id is None:
+            stream_turn_id = str(uuid.uuid4())
+        if active_task and not active_task.done() and (committed or len(interim) >= 2):
+            await cancel_active_turn()
+        await safe_send_json(
+            {
+                "type": "user_transcript_delta",
+                "turn_id": stream_turn_id,
+                "committed": committed,
+                "interim": interim,
+            }
+        )
+
+    async def on_dg_utterance_final(final_text: str) -> None:
+        nonlocal stream_turn_id, active_turn_id, active_task
+        turn_id = stream_turn_id or str(uuid.uuid4())
+        stream_turn_id = None
+        await cancel_active_turn()
+        active_turn_id = turn_id
+        active_task = asyncio.create_task(
+            run_turn(turn_id, text_override=final_text, input_source_override="voice")
+        )
+
+    async def on_dg_error(msg: str) -> None:
+        logger.warning("Deepgram stream notice: %s", msg)
+        try:
+            await safe_send_json({"type": "error", "message": msg})
+        except Exception:
+            pass
+
+    async def ensure_deepgram() -> DeepgramLiveSession | None:
+        nonlocal dg_session
+        if not settings.DEEPGRAM_API_KEY:
+            return None
+        async with dg_lock:
+            if dg_session is not None and dg_session.is_connected:
+                return dg_session
+            if dg_session is not None:
+                await dg_session.close()
+                dg_session = None
+            fresh_chat = await db.get_chat(chat_id, user_id=user_id)
+            role_name = str(fresh_chat.get("role_name") or "") if fresh_chat else ""
+            session = DeepgramLiveSession(
+                on_transcript=on_dg_transcript,
+                on_utterance_final=on_dg_utterance_final,
+                on_error=on_dg_error,
+                keyterms=[role_name] if role_name else None,
+            )
+            try:
+                await session.start()
+            except Exception as exc:
+                logger.warning("Could not open Deepgram stream: %s", exc)
+                await safe_send_json(
+                    {
+                        "type": "error",
+                        "message": "Live speech stream could not connect. Please try again.",
+                    }
+                )
+                return None
+            dg_session = session
+            return session
+
+    async def close_deepgram() -> None:
+        nonlocal dg_session, stream_turn_id
+        async with dg_lock:
+            session = dg_session
+            dg_session = None
+            stream_turn_id = None
+        if session is not None:
+            await session.close()
+
     try:
-        await safe_send_json({"type": "ready", "chat_id": chat_id})
+        await safe_send_json(
+            {
+                "type": "ready",
+                "chat_id": chat_id,
+                "stt_mode": "deepgram" if settings.DEEPGRAM_API_KEY else "groq",
+            }
+        )
         while True:
             incoming = await websocket.receive()
             if incoming.get("type") == "websocket.disconnect":
@@ -279,6 +364,13 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
 
             if incoming.get("bytes") is not None:
                 audio_data = incoming["bytes"]
+                if audio_data.startswith(STREAM_AUDIO_MAGIC):
+                    pcm = audio_data[len(STREAM_AUDIO_MAGIC):]
+                    if pcm:
+                        session = await ensure_deepgram()
+                        if session is not None:
+                            await session.send_audio(pcm)
+                    continue
                 turn_id = str(uuid.uuid4())
                 if audio_data.startswith(INPUT_AUDIO_MAGIC):
                     turn_id = read_turn_id(
@@ -308,7 +400,17 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
                     continue
 
                 msg_type = msg.get("type")
-                if msg_type == "interrupt":
+                if msg_type == "stream_start":
+                    await ensure_deepgram()
+                elif msg_type == "stream_stop":
+                    await close_deepgram()
+                elif msg_type == "stream_finalize":
+                    if dg_session is not None:
+                        await dg_session.finalize()
+                elif msg_type == "interrupt":
+                    if dg_session is not None:
+                        dg_session.reset_utterance()
+                    stream_turn_id = None
                     if "turn_id" not in msg:
                         await cancel_active_turn()
                         await safe_send_json({"type": "state", "status": "idle"})
@@ -327,6 +429,7 @@ async def voice_chat_ws(websocket: WebSocket, chat_id: str):
     except WebSocketDisconnect:
         pass
     finally:
+        await close_deepgram()
         await cancel_active_turn()
         for t in list(background_tasks):
             t.cancel()

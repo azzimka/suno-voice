@@ -176,59 +176,63 @@ export function VoiceInputDock({
         ) : null}
 
         <div className="sona-dock-row">
-          <Toolbar
-            aria-label="Caption and transcript controls"
-            items={[
-              [
-                {
-                  label: showAiSubtitles ? "AI Subtitles: On (C)" : "AI Subtitles: Off (C)",
-                  icon: <CaptionsIcon />,
-                  pressed: showAiSubtitles,
-                  onSelect: onToggleSubtitles,
-                },
-                {
-                  label: showUserTranscript
-                    ? "Your Live Text: On (T)"
-                    : "Your Live Text: Off (T)",
-                  icon: <LiveTranscriptIcon />,
-                  pressed: showUserTranscript,
-                  onSelect: onToggleUserTranscript,
-                },
-                {
-                  label: showKeyboard ? "Hide Keyboard" : "Type Message",
-                  icon: <KeyboardIcon />,
-                  pressed: showKeyboard,
-                  onSelect: () => setShowKeyboard((v) => !v),
-                },
-              ],
-            ]}
-          />
+          <div className="sona-dock-group">
+            <Toolbar
+              aria-label="Caption and transcript controls"
+              items={[
+                [
+                  {
+                    label: showAiSubtitles ? "AI Subtitles: On (C)" : "AI Subtitles: Off (C)",
+                    icon: <CaptionsIcon />,
+                    pressed: showAiSubtitles,
+                    onSelect: onToggleSubtitles,
+                  },
+                  {
+                    label: showUserTranscript
+                      ? "Your Live Text: On (T)"
+                      : "Your Live Text: Off (T)",
+                    icon: <LiveTranscriptIcon />,
+                    pressed: showUserTranscript,
+                    onSelect: onToggleUserTranscript,
+                  },
+                  {
+                    label: showKeyboard ? "Hide Keyboard" : "Type Message",
+                    icon: <KeyboardIcon />,
+                    pressed: showKeyboard,
+                    onSelect: () => setShowKeyboard((v) => !v),
+                  },
+                ],
+              ]}
+            />
 
-          <Glass variant="regular" className="sona-mic-capsule" aria-hidden="true">
-            <canvas ref={meterRef} className="sona-meter-canvas" />
-          </Glass>
+            <Glass variant="regular" className="sona-mic-capsule" aria-hidden="true">
+              <canvas ref={meterRef} className="sona-meter-canvas" />
+            </Glass>
+          </div>
 
-          <Button
-            variant={micMuted ? "glass" : "filled"}
-            destructive={micMuted}
-            size="lg"
-            icon={micMuted ? <MicOffIcon /> : <MicOnIcon />}
-            aria-label={micMuted ? "Unmute microphone (M)" : "Mute microphone (M)"}
-            onClick={onToggleMic}
-          >
-            {micMuted ? "Muted" : "Mic On"}
-          </Button>
+          <div className="sona-dock-group">
+            <Button
+              variant={micMuted ? "glass" : "filled"}
+              destructive={micMuted}
+              size="lg"
+              icon={micMuted ? <MicOffIcon /> : <MicOnIcon />}
+              aria-label={micMuted ? "Unmute microphone (M)" : "Mute microphone (M)"}
+              onClick={onToggleMic}
+            >
+              {micMuted ? "Muted" : "Mic On"}
+            </Button>
 
-          <Button
-            variant="glass"
-            destructive={canInterrupt}
-            disabled={!canInterrupt}
-            size="lg"
-            icon={<StopSquareIcon />}
-            aria-label="Stop conversation (Esc)"
-            data-sona-tooltip="Stop (Esc)"
-            onClick={onInterrupt}
-          />
+            <Button
+              variant="glass"
+              destructive={canInterrupt}
+              disabled={!canInterrupt}
+              size="lg"
+              icon={<StopSquareIcon />}
+              aria-label="Stop conversation (Esc)"
+              data-sona-tooltip="Stop (Esc)"
+              onClick={onInterrupt}
+            />
+          </div>
         </div>
 
         <div className="sona-hints-row" aria-hidden="true">

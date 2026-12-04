@@ -24,6 +24,7 @@ interface VoiceStageProps {
   aiSubtitleRevealedCount: number;
   aiSubtitlePrev: string;
   awaitingAiReply: boolean;
+  userCommittedText?: string;
   userInterimText: string;
   userFinalText: string;
   previousUserText: string;
@@ -178,6 +179,7 @@ export const VoiceStage = memo(function VoiceStage({
   aiSubtitleRevealedCount,
   aiSubtitlePrev,
   awaitingAiReply,
+  userCommittedText = "",
   userInterimText,
   userFinalText,
   previousUserText,
@@ -358,6 +360,7 @@ export const VoiceStage = memo(function VoiceStage({
 
           <LiveUserTranscript
             visible={showUserTranscript}
+            committedText={userCommittedText}
             interimText={userInterimText}
             finalText={userFinalText}
             previousText={previousUserText}

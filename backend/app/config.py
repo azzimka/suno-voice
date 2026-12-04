@@ -14,6 +14,8 @@ load_dotenv(BACKEND_DIR / ".env", override=False)
 
 class Settings:
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
+    DEEPGRAM_API_KEY: str = os.getenv("DEEPGRAM_API_KEY", "").strip()
+    DEEPGRAM_STT_MODEL: str = os.getenv("SONA_DEEPGRAM_MODEL", "nova-3").strip() or "nova-3"
     STT_MODEL: str = "whisper-large-v3"
     DEFAULT_LLM_MODEL: str = os.getenv("SONA_DEFAULT_LLM", "openai/gpt-oss-120b")
     MEMORY_LLM_MODEL: str = os.getenv("SONA_MEMORY_LLM", "openai/gpt-oss-20b")

@@ -14,9 +14,10 @@ export function createTurnId(): string {
 }
 
 export interface VoiceSocketHandlers {
-  onOpen?: () => void;
+  onOpen?: (sttMode: "deepgram" | "groq") => void;
   onClose?: () => void;
   onState: (status: VoiceStatus, turnId?: string) => void;
+  onUserTranscriptDelta?: (turnId: string, committed: string, interim: string) => void;
   onUserTranscriptFinal: (turnId: string, message: ChatMessage) => void;
   onAudioChunk: (turnId: string, seq: number, text: string, wavBuffer: ArrayBuffer) => void;
   onTurnComplete: (message: ChatMessage) => void;
@@ -97,15 +98,26 @@ export class VoiceSocketClient {
     try {
       const msg = JSON.parse(raw) as Record<string, unknown>;
       switch (msg.type) {
-        case "ready":
+        case "ready": {
           this.ready = true;
-          this.handlers.onOpen?.();
+          const sttMode = msg.stt_mode === "deepgram" ? "deepgram" : "groq";
+          this.handlers.onOpen?.(sttMode);
           break;
+        }
         case "state":
           this.handlers.onState(
             msg.status as VoiceStatus,
             typeof msg.turn_id === "string" ? msg.turn_id : undefined
           );
+          break;
+        case "user_transcript_delta":
+          if (typeof msg.turn_id === "string") {
+            this.handlers.onUserTranscriptDelta?.(
+              msg.turn_id,
+              typeof msg.committed === "string" ? msg.committed : "",
+              typeof msg.interim === "string" ? msg.interim : ""
+            );
+          }
           break;
         case "user_transcript_final":
           if (msg.message && typeof msg.turn_id === "string") {
@@ -158,6 +170,31 @@ export class VoiceSocketClient {
 
   public isReady(): boolean {
     return this.ready && this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  public sendStreamStart(): boolean {
+    return this.send(JSON.stringify({ type: "stream_start" }));
+  }
+
+  public sendStreamStop(): boolean {
+    return this.send(JSON.stringify({ type: "stream_stop" }));
+  }
+
+  public sendStreamFinalize(): boolean {
+    return this.send(JSON.stringify({ type: "stream_finalize" }));
+  }
+
+  public sendPcmChunk(pcm: Int16Array): boolean {
+    if (!this.ws || !this.isReady() || pcm.length === 0) return false;
+    const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+    const packet = new Uint8Array(4 + bytes.byteLength);
+    packet[0] = 0x53; // S
+    packet[1] = 0x50; // P
+    packet[2] = 0x43; // C
+    packet[3] = 0x4d; // M
+    packet.set(bytes, 4);
+    this.ws.send(packet);
+    return true;
   }
 
   public sendAudio(turnId: string, wav: Blob): boolean {

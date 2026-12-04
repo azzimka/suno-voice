@@ -65,6 +65,7 @@ export default function App() {
   const [aiSubtitleRevealedCount, setAiSubtitleRevealedCount] = useState(0);
   const [aiSubtitlePrev, setAiSubtitlePrev] = useState("");
   const [awaitingAiReply, setAwaitingAiReply] = useState(false);
+  const [userCommittedText, setUserCommittedText] = useState("");
   const [userInterimText, setUserInterimText] = useState("");
   const [userFinalText, setUserFinalText] = useState("");
   const [previousUserText, setPreviousUserText] = useState("");
@@ -94,6 +95,9 @@ export default function App() {
 
   // Interim live Whisper STT tracking (prevents overlapping requests & stale updates)
   const interimAbortRef = useRef<AbortController | null>(null);
+  const sttModeRef = useRef<"deepgram" | "groq">("groq");
+  const micMutedRef = useRef(micMuted);
+  micMutedRef.current = micMuted;
   const showUserTranscriptRef = useRef(showUserTranscript);
   showUserTranscriptRef.current = showUserTranscript;
 
@@ -160,6 +164,7 @@ export default function App() {
   const clearVoiceInput = useCallback(() => {
     voiceInputRef.current = null;
     abortInterim();
+    setUserCommittedText("");
     setUserInterimText("");
     setVoiceInputPhase(null);
   }, [abortInterim]);
@@ -280,6 +285,12 @@ export default function App() {
           }
         })();
       },
+      onPcmChunk: (pcm) => {
+        socketRef.current?.sendPcmChunk(pcm);
+      },
+      onStreamFinalize: () => {
+        socketRef.current?.sendStreamFinalize();
+      },
       onError: (msg) => {
         const recording = voiceInputRef.current;
         if (recording) {
@@ -339,7 +350,14 @@ export default function App() {
     };
 
     const ws = new VoiceSocketClient(activeChatId, {
-      onOpen: () => setConnected(true),
+      onOpen: (sttMode) => {
+        setConnected(true);
+        sttModeRef.current = sttMode;
+        captureRef.current?.setStreamingMode(sttMode === "deepgram");
+        if (sttMode === "deepgram" && !micMutedRef.current) {
+          ws.sendStreamStart();
+        }
+      },
       onClose: () => {
         if (voiceInputRef.current) setErrorBanner("Recording was interrupted by a lost connection. Please try again.");
         activeTurnRef.current = null;
@@ -358,6 +376,19 @@ export default function App() {
           setAwaitingAiReply(false);
         }
         setStatus(nextStatus);
+      },
+      onUserTranscriptDelta: (turnId, committed, interim) => {
+        if (activeTurnRef.current !== turnId) {
+          stopAiAudioOnly();
+          setAwaitingAiReply(false);
+          advanceUserCaption();
+          activeTurnRef.current = turnId;
+          voiceInputRef.current = { id: turnId, phase: "listening" };
+          setVoiceInputPhase("listening");
+          setStatus("listening");
+        }
+        setUserCommittedText(committed);
+        setUserInterimText(interim);
       },
       onUserTranscriptFinal: (turnId, message) => {
         appendMessage(message);
@@ -393,7 +424,7 @@ export default function App() {
       cancelled = true;
       ws.close();
     };
-  }, [activeChatId, clearVoiceInput, resetAiPlayback]);
+  }, [activeChatId, advanceUserCaption, clearVoiceInput, resetAiPlayback, stopAiAudioOnly]);
 
   const handleToggleMic = useCallback(async () => {
     if (micToggleInProgressRef.current) return;
@@ -419,6 +450,9 @@ export default function App() {
 
       setMicMuted(nextMuted);
       if (nextMuted) {
+        if (sttModeRef.current === "deepgram") {
+          socketRef.current?.sendStreamStop();
+        }
         void playCue(true);
         if (voiceInputRef.current) {
           socketRef.current?.sendInterrupt(voiceInputRef.current.id);
@@ -427,6 +461,8 @@ export default function App() {
           clearVoiceInput();
           setStatus("idle");
         }
+      } else if (sttModeRef.current === "deepgram") {
+        socketRef.current?.sendStreamStart();
       }
     } finally {
       micToggleInProgressRef.current = false;
@@ -439,6 +475,9 @@ export default function App() {
     activeTurnRef.current = null;
     captureRef.current?.cancelCurrentRecording();
     if (!micMuted) {
+      if (sttModeRef.current === "deepgram") {
+        socketRef.current?.sendStreamStop();
+      }
       void captureRef.current?.setMuted(true);
       setMicMuted(true);
       try {
@@ -728,6 +767,7 @@ export default function App() {
               aiSubtitleRevealedCount={aiSubtitleRevealedCount}
               aiSubtitlePrev={aiSubtitlePrev}
               awaitingAiReply={awaitingAiReply}
+              userCommittedText={userCommittedText}
               userInterimText={userInterimText}
               userFinalText={userFinalText}
               previousUserText={previousUserText}

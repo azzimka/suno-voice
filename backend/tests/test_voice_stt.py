@@ -164,3 +164,71 @@ def test_stt_filters_quiet_distant_audio_and_whisper_hallucinations():
         segments=[{"text": "Wait, why do you think that?", "no_speech_prob": 0.03, "avg_logprob": -0.18, "compression_ratio": 1.15}],
     )
     assert extract_clean_transcript(clear_speech) == "Wait, why do you think that?"
+
+
+def test_deepgram_live_session_preserves_committed_words_and_flushes_utterances():
+    from app.services.deepgram_stt import DeepgramLiveSession, build_deepgram_listen_url
+
+    url = build_deepgram_listen_url(["Elon Musk!", "AI", "Elon Musk"])
+    assert "model=nova-3" in url
+    assert "interim_results=true" in url
+    assert "keyterm=Elon+Musk" in url
+
+    deltas: list[tuple[str, str]] = []
+    finals: list[str] = []
+
+    async def on_delta(committed: str, interim: str) -> None:
+        deltas.append((committed, interim))
+
+    async def on_final(text: str) -> None:
+        finals.append(text)
+
+    async def exercise() -> None:
+        session = DeepgramLiveSession(on_transcript=on_delta, on_utterance_final=on_final)
+
+        await session.handle_event({
+            "type": "Results",
+            "is_final": False,
+            "speech_final": False,
+            "channel": {"alternatives": [{"transcript": "Hey"}]},
+        })
+        await session.handle_event({
+            "type": "Results",
+            "is_final": True,
+            "speech_final": False,
+            "channel": {"alternatives": [{"transcript": "Hey Elon,"}]},
+        })
+        await session.handle_event({
+            "type": "Results",
+            "is_final": False,
+            "speech_final": False,
+            "channel": {"alternatives": [{"transcript": "how are"}]},
+        })
+        await session.handle_event({
+            "type": "Results",
+            "is_final": True,
+            "speech_final": True,
+            "channel": {"alternatives": [{"transcript": "how are you?"}]},
+        })
+        # Redundant UtteranceEnd after speech_final must not re-emit duplicate turn
+        await session.handle_event({"type": "UtteranceEnd"})
+
+        # Second turn flushed via UtteranceEnd
+        await session.handle_event({
+            "type": "Results",
+            "is_final": True,
+            "speech_final": False,
+            "channel": {"alternatives": [{"transcript": "Tell me more"}]},
+        })
+        await session.handle_event({"type": "UtteranceEnd"})
+
+    asyncio.run(exercise())
+
+    assert deltas == [
+        ("", "Hey"),
+        ("Hey Elon,", ""),
+        ("Hey Elon,", "how are"),
+        ("Hey Elon, how are you?", ""),
+        ("Tell me more", ""),
+    ]
+    assert finals == ["Hey Elon, how are you?", "Tell me more"]

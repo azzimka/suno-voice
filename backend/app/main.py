@@ -41,6 +41,7 @@ async def health():
     return {
         "status": "ok",
         "groq_configured": bool(settings.GROQ_API_KEY),
+        "stt_backend": "deepgram" if settings.DEEPGRAM_API_KEY else "groq",
         "auth_enabled": settings.AUTH_ENABLED,
         "db_backend": settings.DB_BACKEND,
     }

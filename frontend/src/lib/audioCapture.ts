@@ -1,4 +1,8 @@
 /// <reference types="vite/client" />
+import { loadRnnoise, RnnoiseWorkletNode } from "@sapphi-red/web-noise-suppressor";
+import rnnoiseWorkletUrl from "@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url&no-inline";
+import rnnoiseWasmUrl from "@sapphi-red/web-noise-suppressor/rnnoise.wasm?url";
+import rnnoiseSimdWasmUrl from "@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url";
 import microphoneProcessorUrl from "./microphone.worklet.js?url&no-inline";
 
 export type EncodeRecording = () => Promise<Blob>;
@@ -8,11 +12,15 @@ interface AudioCaptureCallbacks {
   onSpeechCancel?: (turnId: string) => void;
   onInterimAudio: (turnId: string, encode: EncodeRecording) => void;
   onUtteranceReady: (turnId: string, encode: EncodeRecording) => void;
+  onPcmChunk?: (pcm: Int16Array) => void;
+  onStreamFinalize?: () => void;
   onError: (message: string) => void;
 }
 
 const FRAME_MS = 20;
 const PRE_ROLL_FRAMES = Math.ceil(220 / FRAME_MS); // 220ms pre-roll preserves initial consonants
+const STREAM_PRE_ROLL_FRAMES = Math.ceil(260 / FRAME_MS); // 260ms pre-roll for zero clipped consonants
+const STREAM_SILENCE_MS = 950;
 const START_FRAMES_IDLE = 7; // 140ms sustained voiced onset when idle
 const START_FRAMES_BARGE_IN = 10; // 200ms sustained near-field voiced onset while AI speaks
 const MIN_UTTERANCE_VOICED_FRAMES = 9; // 180ms minimum real voiced speech to accept utterance
@@ -145,6 +153,56 @@ export async function encodeWav(frames: Float32Array[], sampleRate: number): Pro
   return new Blob([data], { type: "audio/wav" });
 }
 
+/**
+ * Downsamples mono float audio frames from native AudioContext rate (typically 48 kHz)
+ * to 16 kHz signed 16-bit PCM using anti-aliasing box averaging.
+ */
+export function downsampleToInt16(frames: Float32Array[], sampleRate: number): Int16Array {
+  let total = 0;
+  for (const f of frames) total += f.length;
+  if (total === 0) return new Int16Array(0);
+
+  const combined = frames.length === 1 ? frames[0] : new Float32Array(total);
+  if (frames.length > 1) {
+    let offset = 0;
+    for (const f of frames) {
+      combined.set(f, offset);
+      offset += f.length;
+    }
+  }
+
+  if (sampleRate === WAV_RATE) {
+    const out = new Int16Array(combined.length);
+    for (let i = 0; i < combined.length; i++) {
+      const s = Math.max(-1, Math.min(1, combined[i]));
+      out[i] = Math.round(s * (s < 0 ? 32768 : 32767));
+    }
+    return out;
+  }
+
+  const ratio = sampleRate / WAV_RATE;
+  const outLength = Math.max(1, Math.round(combined.length / ratio));
+  const out = new Int16Array(outLength);
+
+  if (ratio > 1) {
+    for (let i = 0; i < outLength; i++) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(combined.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+      let sum = 0;
+      for (let j = start; j < end; j++) sum += combined[j];
+      const s = Math.max(-1, Math.min(1, sum / (end - start)));
+      out[i] = Math.round(s * (s < 0 ? 32768 : 32767));
+    }
+  } else {
+    for (let i = 0; i < outLength; i++) {
+      const idx = Math.min(combined.length - 1, Math.floor(i * ratio));
+      const s = Math.max(-1, Math.min(1, combined[idx]));
+      out[i] = Math.round(s * (s < 0 ? 32768 : 32767));
+    }
+  }
+  return out;
+}
+
 interface Utterance {
   id: string;
   frames: Float32Array[];
@@ -160,11 +218,17 @@ export class VoiceAudioCapture {
   private ctx: AudioContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private highpass: BiquadFilterNode | null = null;
+  private rnnoiseNode: RnnoiseWorkletNode | null = null;
   private processor: AudioWorkletNode | null = null;
   private connecting: Promise<boolean> | null = null;
   private disposed = false;
   private muted = true;
   private aiSpeaking = false;
+  private streamingMode = false;
+  private streamingActive = false;
+  private streamingMs = 0;
+  private streamingSilenceMs = 0;
+  private pendingPcmFrames: Float32Array[] = [];
   private currentLevel = 0;
   private noiseFloor = 0.0045;
   private onsetScore = 0;
@@ -172,6 +236,12 @@ export class VoiceAudioCapture {
   private utterance: Utterance | null = null;
 
   constructor(private readonly callbacks: AudioCaptureCallbacks) {}
+
+  public setStreamingMode(enabled: boolean): void {
+    if (this.streamingMode === enabled) return;
+    this.streamingMode = enabled;
+    this.cancelCurrentRecording();
+  }
 
   private async connect(): Promise<boolean> {
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -181,19 +251,24 @@ export class VoiceAudioCapture {
 
     let stream: MediaStream | undefined;
     let ctx: AudioContext | undefined;
+    let rnnoiseNode: RnnoiseWorkletNode | null = null;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
-          noiseSuppression: true,
-          // Disable AGC so the browser never cranks gain +24dB during silence
-          // (which previously amplified distant voices in other rooms & paper rustling).
+          // Disable harsh built-in browser noiseSuppression; RNNoise handles denoising cleanly
+          // without metallic distortion or clipping soft s/sh/f/th consonants.
+          noiseSuppression: false,
           autoGainControl: false,
           channelCount: 1,
         },
       });
       for (const track of stream.getAudioTracks()) track.enabled = false;
-      ctx = new AudioContext();
+      try {
+        ctx = new AudioContext({ sampleRate: 48_000 });
+      } catch {
+        ctx = new AudioContext();
+      }
       await ctx.audioWorklet.addModule(microphoneProcessorUrl);
       if (this.disposed) {
         for (const track of stream.getTracks()) track.stop();
@@ -204,7 +279,7 @@ export class VoiceAudioCapture {
       const source = ctx.createMediaStreamSource(stream);
       const highpass = ctx.createBiquadFilter();
       highpass.type = "highpass";
-      highpass.frequency.value = 90;
+      highpass.frequency.value = 80;
       highpass.Q.value = 0.707;
 
       const processor = new AudioWorkletNode(ctx, "sona-microphone", {
@@ -224,13 +299,51 @@ export class VoiceAudioCapture {
       for (const track of stream.getAudioTracks()) track.addEventListener("ended", microphoneStopped);
 
       source.connect(highpass);
-      highpass.connect(processor);
+
+      if (Math.abs(ctx.sampleRate - 48_000) < 100) {
+        try {
+          await ctx.audioWorklet.addModule(rnnoiseWorkletUrl);
+          const wasmBinary = await loadRnnoise({
+            url: rnnoiseWasmUrl,
+            simdUrl: rnnoiseSimdWasmUrl,
+          });
+          if (!this.disposed) {
+            rnnoiseNode = new RnnoiseWorkletNode(ctx, {
+              maxChannels: 1,
+              wasmBinary,
+            });
+            highpass.connect(rnnoiseNode);
+            rnnoiseNode.connect(processor);
+          }
+        } catch (err) {
+          console.warn("RNNoise unavailable, falling back to browser noise suppression:", err);
+          rnnoiseNode = null;
+          for (const track of stream.getAudioTracks()) {
+            void track.applyConstraints({ noiseSuppression: true }).catch(() => {});
+          }
+          highpass.connect(processor);
+        }
+      } else {
+        for (const track of stream.getAudioTracks()) {
+          void track.applyConstraints({ noiseSuppression: true }).catch(() => {});
+        }
+        highpass.connect(processor);
+      }
+
+      if (this.disposed) {
+        rnnoiseNode?.destroy();
+        for (const track of stream.getTracks()) track.stop();
+        void ctx.close();
+        return false;
+      }
+
       // The worklet outputs silence, keeping the graph active without monitoring the mic.
       processor.connect(ctx.destination);
       this.stream = stream;
       this.ctx = ctx;
       this.source = source;
       this.highpass = highpass;
+      this.rnnoiseNode = rnnoiseNode;
       this.processor = processor;
       return true;
     } catch (error) {
@@ -280,7 +393,7 @@ export class VoiceAudioCapture {
 
   public setAiSpeaking(speaking: boolean): void {
     this.aiSpeaking = speaking;
-    if (speaking && !this.utterance) {
+    if (speaking && !this.utterance && !this.streamingActive) {
       // Reset any partial pre-speech onset so speaker startup transients don't trigger barge-in
       this.onsetScore = 0;
     }
@@ -292,9 +405,90 @@ export class VoiceAudioCapture {
 
   public cancelCurrentRecording(): void {
     this.utterance = null;
+    this.streamingActive = false;
+    this.streamingMs = 0;
+    this.streamingSilenceMs = 0;
+    this.pendingPcmFrames = [];
     this.recentFrames = [];
     this.onsetScore = 0;
     this.currentLevel = 0;
+  }
+
+  private flushPendingPcm(sampleRate: number): void {
+    if (this.pendingPcmFrames.length === 0) return;
+    const pcm = downsampleToInt16(this.pendingPcmFrames, sampleRate);
+    this.pendingPcmFrames = [];
+    if (pcm.length > 0) this.callbacks.onPcmChunk?.(pcm);
+  }
+
+  private handleStreamingFrame(frame: Float32Array, sampleRate: number, feat: FrameFeatures): void {
+    if (!this.streamingActive) {
+      this.recentFrames.push(frame);
+      if (this.recentFrames.length > STREAM_PRE_ROLL_FRAMES) this.recentFrames.shift();
+
+      // With hardware AEC + RNNoise active, normal conversational voice is clean enough
+      // to barge in effortlessly without shouting.
+      const minNearFieldRms = this.aiSpeaking ? 0.017 : 0.010;
+      const snrMultiplier = this.aiSpeaking ? 2.6 : 2.3;
+      const startThreshold = Math.max(minNearFieldRms, this.noiseFloor * snrMultiplier);
+
+      // Permissive consonant check for post-RNNoise audio so s/sh/f/th starts are never clipped
+      const isSpeechLike =
+        feat.voiceBandRms >= startThreshold &&
+        feat.voiceBandRatio >= (this.aiSpeaking ? 0.30 : 0.28) &&
+        feat.zcrHz >= 80 &&
+        feat.zcrHz <= 7500;
+
+      if (isSpeechLike) {
+        this.onsetScore += 1;
+      } else {
+        this.updateNoiseFloor(feat.voiceBandRms);
+        this.onsetScore = Math.max(0, this.onsetScore - 1);
+      }
+
+      const requiredFrames = this.aiSpeaking ? 4 : 3;
+      if (this.onsetScore < requiredFrames) return;
+
+      this.onsetScore = 0;
+      this.streamingActive = true;
+      this.streamingMs = 0;
+      this.streamingSilenceMs = 0;
+      this.pendingPcmFrames = [];
+
+      const preRoll = this.recentFrames;
+      this.recentFrames = [];
+      if (preRoll.length > 0) {
+        const pcm = downsampleToInt16(preRoll, sampleRate);
+        if (pcm.length > 0) this.callbacks.onPcmChunk?.(pcm);
+      }
+      return;
+    }
+
+    this.pendingPcmFrames.push(frame);
+    this.streamingMs += FRAME_MS;
+
+    const continueThreshold = Math.max(0.008, this.noiseFloor * 1.9);
+    const isActive =
+      feat.voiceBandRms >= continueThreshold ||
+      feat.broadbandRms >= continueThreshold * 1.25;
+
+    if (isActive) {
+      this.streamingSilenceMs = 0;
+    } else {
+      this.streamingSilenceMs += FRAME_MS;
+    }
+
+    if (this.pendingPcmFrames.length >= 2) {
+      this.flushPendingPcm(sampleRate);
+    }
+
+    if (this.streamingSilenceMs >= STREAM_SILENCE_MS || this.streamingMs >= MAX_UTTERANCE_MS) {
+      this.flushPendingPcm(sampleRate);
+      this.streamingActive = false;
+      this.streamingMs = 0;
+      this.streamingSilenceMs = 0;
+      this.callbacks.onStreamFinalize?.();
+    }
   }
 
   private updateNoiseFloor(voiceRms: number): void {
@@ -312,6 +506,10 @@ export class VoiceAudioCapture {
     // Visual meter reflects voice-band level above ambient floor
     const meterSignal = Math.max(0, feat.voiceBandRms - this.noiseFloor * 1.15);
     this.currentLevel = Math.min(1, meterSignal * 9.5);
+    if (this.streamingMode) {
+      this.handleStreamingFrame(frame, sampleRate, feat);
+      return;
+    }
     const recording = this.utterance;
 
     if (!recording) {
@@ -409,11 +607,14 @@ export class VoiceAudioCapture {
     this.cancelCurrentRecording();
     this.processor?.port.close();
     this.processor?.disconnect();
+    this.rnnoiseNode?.destroy();
+    this.rnnoiseNode?.disconnect();
     this.highpass?.disconnect();
     this.source?.disconnect();
     for (const track of this.stream?.getTracks() ?? []) track.stop();
     if (this.ctx) void this.ctx.close();
     this.processor = null;
+    this.rnnoiseNode = null;
     this.highpass = null;
     this.source = null;
     this.stream = null;

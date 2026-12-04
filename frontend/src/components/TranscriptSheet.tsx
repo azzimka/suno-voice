@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useRef } from "react";
-import { Button, Sheet } from "glisse";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { Button, Dialog, Sheet } from "glisse";
 import type { ChatMessage } from "../types/voice";
 
 interface TranscriptSheetProps {
@@ -26,6 +26,8 @@ export const TranscriptSheet = memo(function TranscriptSheet({
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(false);
   const prevCountRef = useRef(messages.length);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [clearing, setClearing] = useState(false);
 
   const scrollToBottom = useCallback((smooth: boolean) => {
     const scroller = bodyRef.current?.closest<HTMLElement>(".lg-sheet-body");
@@ -42,6 +44,7 @@ export const TranscriptSheet = memo(function TranscriptSheet({
     if (!open) {
       wasOpenRef.current = false;
       prevCountRef.current = messages.length;
+      setConfirmClearOpen(false);
       return;
     }
 
@@ -49,20 +52,13 @@ export const TranscriptSheet = memo(function TranscriptSheet({
     wasOpenRef.current = true;
 
     if (justOpened) {
-      // Snap synchronously right after Sheet's useEffect calls dialog.showModal()
-      // (microtask drains before the browser paints frame 0), plus a rAF safeguard
-      // so the transcript is ALWAYS at the very bottom from the first visible pixel.
-      let cancelled = false;
-      scrollToBottom(false);
-      queueMicrotask(() => {
-        if (!cancelled) scrollToBottom(false);
-      });
+      // Snap once on the next frame (avoids multiple forced synchronous layouts
+      // during the sheet's opening spring animation on low-end mobile devices).
       const rafId = window.requestAnimationFrame(() => {
-        if (!cancelled) scrollToBottom(false);
+        scrollToBottom(false);
       });
       prevCountRef.current = messages.length;
       return () => {
-        cancelled = true;
         window.cancelAnimationFrame(rafId);
       };
     }
@@ -73,22 +69,34 @@ export const TranscriptSheet = memo(function TranscriptSheet({
     prevCountRef.current = messages.length;
   }, [open, messages.length, scrollToBottom]);
 
+  const handleConfirmClear = async () => {
+    if (clearing) return;
+    setClearing(true);
+    try {
+      await onClearHistory();
+      setConfirmClearOpen(false);
+    } finally {
+      setClearing(false);
+    }
+  };
+
   return (
-    <Sheet
-      open={open}
-      onOpenChange={onOpenChange}
-      title="Transcript"
-      closeButton
-      snapPoints={[0.9]}
-      action={
-        messages.length > 0 ? (
-          <Button destructive size="sm" onClick={() => void onClearHistory()}>
-            Clear
-          </Button>
-        ) : undefined
-      }
-    >
-      <div ref={bodyRef} className="sona-transcript-body">
+    <>
+      <Sheet
+        open={open}
+        onOpenChange={onOpenChange}
+        title="Transcript"
+        closeButton
+        snapPoints={[0.9]}
+        action={
+          messages.length > 0 ? (
+            <Button destructive size="sm" onClick={() => setConfirmClearOpen(true)}>
+              Clear
+            </Button>
+          ) : undefined
+        }
+      >
+      <div ref={bodyRef} className="sona-transcript-body" data-lg-no-drag="">
         <div className="sona-transcript-subtitle" title={roleName}>
           {roleName}
         </div>
@@ -132,5 +140,29 @@ export const TranscriptSheet = memo(function TranscriptSheet({
         <div className="sona-transcript-spacer" aria-hidden="true" />
       </div>
     </Sheet>
+
+      <Dialog
+        open={confirmClearOpen}
+        onOpenChange={(next) => {
+          if (!clearing) setConfirmClearOpen(next);
+        }}
+        title="Clear transcript?"
+        description={`Are you sure you want to delete the conversation history with “${roleName}”? Your saved memory facts will remain intact.`}
+        actions={
+          <>
+            <Button onClick={() => setConfirmClearOpen(false)} disabled={clearing}>
+              Cancel
+            </Button>
+            <Button
+              destructive
+              loading={clearing}
+              onClick={() => void handleConfirmClear()}
+            >
+              Clear
+            </Button>
+          </>
+        }
+      />
+    </>
   );
 });
