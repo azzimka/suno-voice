@@ -334,6 +334,25 @@ export const VoiceStage = memo(function VoiceStage({
 
   const voiceLabel = chat.voice.charAt(0).toUpperCase() + chat.voice.slice(1);
   const modelLabel = chat.model.includes("120b") ? "GPT-4" : "Qwen 3.8";
+  const showQuickStarters =
+    status === "idle" &&
+    !awaitingAiReply &&
+    aiSubtitleWords.length === 0 &&
+    !userCommittedText &&
+    !userInterimText &&
+    !userFinalText;
+
+  const quickStarters = notionLinkedTitle
+    ? [
+        { label: "Quiz me on my notes", prompt: "Quiz me on my notes using active recall." },
+        { label: "Explain like I'm 12", prompt: "Explain the main concept from my notes simply, like I'm 12." },
+        { label: "Save key takeaway", prompt: "Summarize our key takeaway and save it to my Notion notebook." },
+      ]
+    : [
+        { label: "Active Recall quiz", prompt: "Let's do an active recall session — ask me what I'm studying." },
+        { label: "Explain simply", prompt: "Help me understand a tricky concept step by step." },
+        { label: "Practice speaking", prompt: "Let's have a natural 2-minute conversation to warm up." },
+      ];
 
   return (
     <main className="sona-stage" data-sidebar-open={desktopSidebarOpen ? "true" : "false"}>
@@ -454,6 +473,21 @@ export const VoiceStage = memo(function VoiceStage({
             </span>
           </Glass>
         </section>
+
+        {showQuickStarters ? (
+          <div className="sona-quick-starters" role="group" aria-label="Quick conversation starters">
+            {quickStarters.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                className="sona-quick-chip"
+                onClick={() => onSendText(item.prompt)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
         <div className="sona-captions-stack">
           <AppleSubtitles
