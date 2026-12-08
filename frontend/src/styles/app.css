@@ -2440,3 +2440,42 @@ kbd,
 .sona-quick-chip:active {
   transform: scale(0.96);
 }
+
+/* Subtle one-tap Copy pill on finished AI captions */
+.sona-ai-subtitles-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sona-caption-copy-btn {
+  appearance: none;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.52);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--sona-ink-muted);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sona-caption-copy-btn:hover {
+  background: rgba(255, 255, 255, 0.84);
+  color: var(--sona-ink);
+}
+
+.sona-caption-copy-btn:active {
+  transform: scale(0.94);
+}
+
+.sona-caption-copy-btn[data-copied="true"] {
+  background: rgba(0, 122, 255, 0.14);
+  border-color: rgba(0, 122, 255, 0.25);
+  color: var(--sona-accent);
+}

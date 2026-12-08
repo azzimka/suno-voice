@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Glass } from "glisse";
 
 interface AppleSubtitlesProps {
@@ -24,14 +25,29 @@ export function AppleSubtitles({
   isThinking,
   isSpeaking,
 }: AppleSubtitlesProps) {
-  if (!visible) return null;
+  const [copied, setCopied] = useState(false);
 
   const shownWords = words.slice(0, Math.max(0, revealedCount));
   const showThinking = isThinking || (isSpeaking && shownWords.length === 0);
+  const fullShownText = shownWords.join(" ").trim();
 
+  useEffect(() => {
+    setCopied(false);
+  }, [fullShownText]);
+
+  if (!visible) return null;
   if (!showThinking && shownWords.length === 0 && !previousText) return null;
 
   const badgeText = showThinking ? "Thinking" : isSpeaking ? "Speaking" : "Caption";
+  const canCopy = !showThinking && !isSpeaking && Boolean(fullShownText);
+
+  const handleCopy = () => {
+    if (!fullShownText || !navigator.clipboard?.writeText) return;
+    void navigator.clipboard.writeText(fullShownText).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    }).catch(() => {});
+  };
 
   return (
     <Glass
@@ -44,7 +60,20 @@ export function AppleSubtitles({
     >
       <div className="sona-ai-subtitles-meta">
         <span>{roleName}</span>
-        <span>{badgeText}</span>
+        <span className="sona-ai-subtitles-meta-right">
+          {canCopy ? (
+            <button
+              type="button"
+              className="sona-caption-copy-btn"
+              data-copied={copied ? "true" : "false"}
+              aria-label="Copy AI reply"
+              onClick={handleCopy}
+            >
+              {copied ? "Copied" : "Copy"}
+            </button>
+          ) : null}
+          <span>{badgeText}</span>
+        </span>
       </div>
 
       {showThinking ? (
