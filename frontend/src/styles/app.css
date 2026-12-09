@@ -2479,3 +2479,14 @@ kbd,
   border-color: rgba(0, 122, 255, 0.25);
   color: var(--sona-accent);
 }
+
+/* FaceTime-style live voice session timer inside status pill */
+.sona-status-timer {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--sona-ink-subtle);
+  padding-left: 7px;
+  border-left: 1px solid rgba(15, 23, 42, 0.12);
+  animation: sona-screen-reveal 200ms ease both;
+}

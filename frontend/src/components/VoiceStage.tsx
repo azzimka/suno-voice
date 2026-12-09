@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Button, Glass, Spinner, Toolbar, ToolbarTitle, useSidebar } from "glisse";
 import type { ChatSession, VoiceStatus } from "../types/voice";
 import { AgentOrb, type AgentState } from "./AgentOrb";
@@ -209,6 +209,25 @@ export const VoiceStage = memo(function VoiceStage({
 }: VoiceStageProps) {
   const { open: sidebarOpen, isMobile, openMobile, setOpenMobile } = useSidebar();
   const desktopSidebarOpen = sidebarOpen && !isMobile;
+  const sessionActive = !micMuted || status !== "idle";
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (!sessionActive) {
+      setElapsedSec(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const id = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [sessionActive]);
+
+  const timerLabel =
+    sessionActive && elapsedSec > 0
+      ? `${String(Math.floor(elapsedSec / 60)).padStart(2, "0")}:${String(elapsedSec % 60).padStart(2, "0")}`
+      : null;
 
   // Anywhere-on-screen horizontal swipe gesture to open/close mobile sidebar cleanly
   useEffect(() => {
@@ -471,6 +490,11 @@ export const VoiceStage = memo(function VoiceStage({
                 ? "Microphone Muted"
                 : STATUS_LABELS[status]}
             </span>
+            {timerLabel ? (
+              <span className="sona-status-timer" aria-hidden="true">
+                {timerLabel}
+              </span>
+            ) : null}
           </Glass>
         </section>
 
