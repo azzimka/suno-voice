@@ -237,6 +237,9 @@ export function VoiceInputDock({
 
         <div className="sona-hints-row" aria-hidden="true">
           <span>
+            <kbd className="sona-kbd">Space</kbd> Hold to Talk
+          </span>
+          <span>
             <kbd className="sona-kbd">M</kbd> Mic
           </span>
           <span>

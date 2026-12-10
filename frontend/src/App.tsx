@@ -565,10 +565,27 @@ export default function App() {
       return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
     };
 
+    const isInteractiveButton = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      return Boolean(target.closest('button, a, [role="button"], [role="menuitem"]'));
+    };
+
+    let spaceHoldActive = false;
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (roleModalOpen || memoryOpen || transcriptOpen || notionOpen || chatToDelete) return;
       if (isTypingTarget(e.target)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.code === "Space") {
+        if (isInteractiveButton(e.target)) return;
+        e.preventDefault();
+        if (!e.repeat && micMutedRef.current && !spaceHoldActive) {
+          spaceHoldActive = true;
+          void handleToggleMic();
+        }
+        return;
+      }
 
       const key = e.key.toLowerCase();
       if (key === "m" && !e.repeat) {
@@ -585,8 +602,26 @@ export default function App() {
       }
     };
 
+    const releaseSpaceHold = () => {
+      if (!spaceHoldActive) return;
+      spaceHoldActive = false;
+      if (!micMutedRef.current) {
+        void handleToggleMic();
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") releaseSpaceHold();
+    };
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", releaseSpaceHold);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", releaseSpaceHold);
+    };
   }, [
     roleModalOpen,
     memoryOpen,
