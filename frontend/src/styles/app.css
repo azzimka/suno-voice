@@ -2490,3 +2490,53 @@ kbd,
   border-left: 1px solid rgba(15, 23, 42, 0.12);
   animation: sona-screen-reveal 200ms ease both;
 }
+
+/* GPU-composited ambient halo ring around the Orb (listening / thinking / speaking) */
+.sona-orb-halo {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.96);
+  border: 1.5px solid rgba(56, 189, 248, 0.42);
+  box-shadow: 0 0 22px rgba(59, 130, 246, 0.22);
+  transition: opacity 280ms ease;
+}
+
+.sona-orb-halo[data-state="listening"] {
+  border-color: rgba(14, 165, 233, 0.46);
+  animation: sona-orb-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.sona-orb-halo[data-state="thinking"] {
+  border-color: rgba(129, 140, 248, 0.46);
+  animation: sona-orb-pulse 1.5s ease-in-out infinite;
+}
+
+.sona-orb-halo[data-state="talking"] {
+  border-color: rgba(59, 130, 246, 0.54);
+  box-shadow: 0 0 28px rgba(99, 102, 241, 0.28);
+  animation: sona-orb-pulse 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes sona-orb-pulse {
+  0% {
+    opacity: 0.68;
+    transform: scale(0.96);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(1.24);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.24);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sona-orb-halo {
+    animation: none !important;
+  }
+}

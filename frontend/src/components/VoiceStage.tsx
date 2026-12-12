@@ -443,6 +443,11 @@ export const VoiceStage = memo(function VoiceStage({
 
         <section className="sona-orb-section" aria-label="Voice presence">
           <div className="sona-orb-frame">
+            <span
+              className="sona-orb-halo"
+              data-state={orbAgentState ?? "idle"}
+              aria-hidden="true"
+            />
             <Glass
               variant="clear"
               interactive
